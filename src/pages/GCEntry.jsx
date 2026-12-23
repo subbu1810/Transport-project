@@ -40,6 +40,13 @@ function GCEntry() {
   const [articles, setArticles] = useState([
     { id: 1, type: '', noOfArticles: '', rate: '', total: 0.00, ddRate: '', ddTotal: 0.00, handlingRate: '', handlingTotal: 0.00, freight: '', freightTotal: 0.00, actWt: '', chargedWt: '', amount: 0.00 }
   ])
+  const [ddTotalForAll, setDdTotalForAll] = useState(() => {
+    try {
+      return localStorage.getItem('gc_entry_dd_total_for_all') === 'true'
+    } catch {
+      return false
+    }
+  })
 
   const [consignors, setConsignors] = useState([])
   const [consignees, setConsignees] = useState([])
@@ -270,7 +277,7 @@ function GCEntry() {
           freight: newFreight,
           handlingRate: newHandling,
           ddRate: newDD
-        })
+        }, ddTotalForAll)
       }
       return article
     })
@@ -281,7 +288,7 @@ function GCEntry() {
     }
   }
 
-  const calculateArticleRow = (updated) => {
+  const calculateArticleRow = (updated, isDdTotalForAll = ddTotalForAll) => {
     const noOfArticles = parseFloat(updated.noOfArticles) || 0
     const rate = parseFloat(updated.rate) || 0
     const ddRate = parseFloat(updated.ddRate) || 0
@@ -297,7 +304,7 @@ function GCEntry() {
     // Total for this row's Freight component
     const total = (freightPerKg > 0) ? freightWeightTotal : articleBasicTotal
 
-    const ddTotal = noOfArticles * ddRate
+    const ddTotal = isDdTotalForAll ? ddRate : (noOfArticles * ddRate)
     const handlingTotal = noOfArticles * handlingRate
     const amount = total // Just the basic/freight total to show in column
 
@@ -309,6 +316,16 @@ function GCEntry() {
       freightTotal: freightWeightTotal,
       amount
     }
+  }
+
+  const handleToggleDdTotalForAll = (checked) => {
+    setDdTotalForAll(checked)
+    try {
+      localStorage.setItem('gc_entry_dd_total_for_all', String(checked))
+    } catch {
+      // ignore storage errors
+    }
+    setArticles(prev => prev.map(article => calculateArticleRow(article, checked)))
   }
 
   // Article Change Handler
@@ -777,7 +794,25 @@ function GCEntry() {
                   <tr>
                     <th rowSpan="2" className="px-2 py-1 text-left font-semibold border border-green-300">Article Type</th>
                     <th rowSpan="2" className="px-2 py-1 text-left font-semibold border border-green-300">No Of Article</th>
-                    <th colSpan="2" className="px-2 py-1 text-center font-semibold border border-green-300">DD</th>
+                    <th colSpan="2" className="px-2 py-1 text-center font-semibold border border-green-300">
+                      <div className="flex items-center justify-center gap-1.5">
+                        <span>DD</span>
+                        <label
+                          htmlFor="dd-total-for-all"
+                          title="Unchecked: DD Rate per 1 article | Checked: DD Rate for all articles"
+                          className="inline-flex items-center gap-1 text-[10px] font-semibold text-green-900 bg-white/90 px-1.5 py-0.5 rounded border border-green-400 cursor-pointer select-none hover:bg-white whitespace-nowrap"
+                        >
+                          <input
+                            id="dd-total-for-all"
+                            type="checkbox"
+                            checked={ddTotalForAll}
+                            onChange={(e) => handleToggleDdTotalForAll(e.target.checked)}
+                            className="w-3 h-3 rounded border-gray-300 text-green-600 focus:ring-green-500 cursor-pointer"
+                          />
+                          <span>All Articles</span>
+                        </label>
+                      </div>
+                    </th>
                     <th colSpan="2" className="px-2 py-1 text-center font-semibold border border-green-300">HANDLING</th>
                     <th rowSpan="2" className="px-2 py-1 text-left font-semibold border border-green-300">Freight Kg/Box</th>
                     <th rowSpan="2" className="px-2 py-1 text-left font-semibold border border-green-300">Act Wt/Box</th>
