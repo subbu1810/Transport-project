@@ -192,7 +192,7 @@ const GCEntryReceipt = ({ waybill, companyDetails, branches = [], currentUser, s
                                     <tr key={idx} style={{ height: '3.5mm' }}>
                                         <td className={`${cellCls} text-center font-bold`}>{art.no_of_articles}</td>
                                         <td className={`${cellCls} uppercase text-[9px]`}>{art.article_type}</td>
-                                        <td className={`${cellCls} text-right text-[9px]`}>{parseFloat(art.freight || art.rate || 0).toFixed(2)}</td>
+                                        <td className={`${cellCls} text-right text-[9px]`}>{hideAmounts ? '' : parseFloat(art.freight || art.rate || 0).toFixed(2)}</td>
                                         <td className={`${cellCls} text-center text-[9px]`}>{parseFloat(art.actual_weight || 0).toFixed(1)}</td>
                                         <td className={`${cellCls} text-center text-[9px]`}>{parseFloat(art.charged_weight || 0).toFixed(1)}</td>
                                         <td className={`${cellCls} text-[9px]`}>Freight Basic</td>

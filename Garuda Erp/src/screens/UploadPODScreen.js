@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { 
   View, Text, StyleSheet, TouchableOpacity, ScrollView, 
   TextInput, Alert, ActivityIndicator, SafeAreaView, Modal, Image, Linking, Share
@@ -13,6 +13,12 @@ import { getErrorMessage } from '../utils/errorHandler';
 export default function UploadPODScreen({ navigation }) {
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const [isScannerOpen, setIsScannerOpen] = useState(false);
+  const [isPodCameraOpen, setIsPodCameraOpen] = useState(false);
+  const [cameraReady, setCameraReady] = useState(false);
+  const [capturingPhoto, setCapturingPhoto] = useState(false);
+  const [cameraFacing, setCameraFacing] = useState('back');
+  const [torchEnabled, setTorchEnabled] = useState(false);
+  const podCameraRef = useRef(null);
 
   const [gcNumber, setGcNumber] = useState('');
   const [loading, setLoading] = useState(false);
@@ -113,21 +119,48 @@ ${podUrl}`;
     }
   };
 
-  const openScanner = async () => {
-    if (!cameraPermission?.granted) {
-      const { granted } = await requestCameraPermission();
-      if (!granted) {
-        Alert.alert('Permission Denied', 'Camera access is required to scan barcodes.');
-        return;
-      }
+  const ensureCameraAccess = async (deniedMessage) => {
+    if (cameraPermission?.granted) {
+      return true;
     }
+
+    const permissionResult = await requestCameraPermission();
+    if (permissionResult.granted) {
+      return true;
+    }
+
+    if (permissionResult.canAskAgain === false) {
+      Alert.alert(
+        'Camera Permission Required',
+        `${deniedMessage} Please enable Camera access in App Settings.`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Open Settings', onPress: () => Linking.openSettings() },
+        ]
+      );
+    } else {
+      Alert.alert('Permission Refused', deniedMessage);
+    }
+    return false;
+  };
+
+  const openScanner = async () => {
+    const hasAccess = await ensureCameraAccess('Camera access is required to scan barcodes.');
+    if (!hasAccess) return;
     setIsScannerOpen(true);
   };
 
   const pickImageFromGallery = async () => {
     try {
-      const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!permissionResult.granted) {
+      const existingPermission = await ImagePicker.getMediaLibraryPermissionsAsync();
+      let isGranted = existingPermission.granted;
+
+      if (!isGranted) {
+        const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        isGranted = permissionResult.granted;
+      }
+
+      if (!isGranted) {
         Alert.alert('Permission Denied', 'Gallery access permission is required to select a POD image.');
         return;
       }
@@ -149,25 +182,49 @@ ${podUrl}`;
 
   const captureImageFromCamera = async () => {
     try {
-      const permissionResult = await ImagePicker.requestCameraPermissionsAsync();
-      
-      if (!permissionResult.granted) {
-        Alert.alert("Permission Refused", "Camera access permission is required to capture proof of delivery.");
-        return;
-      }
+      const hasAccess = await ensureCameraAccess('Camera access permission is required to capture proof of delivery.');
+      if (!hasAccess) return;
 
-      const result = await ImagePicker.launchCameraAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        allowsEditing: true,
+      // Use in-app CameraView modal instead of external IMAGE_CAPTURE intent
+      // to prevent Android 15/16/17 intent & permission-handoff failures.
+      setCameraReady(false);
+      setCapturingPhoto(false);
+      setTorchEnabled(false);
+      setCameraFacing('back');
+      setIsPodCameraOpen(true);
+    } catch (err) {
+      console.error('Camera open error:', err);
+      Alert.alert('Camera Error', err.message || 'Failed to open camera');
+    }
+  };
+
+  const handleTakePodPhoto = async () => {
+    if (!podCameraRef.current || !cameraReady || capturingPhoto) {
+      return;
+    }
+
+    try {
+      setCapturingPhoto(true);
+      const photo = await podCameraRef.current.takePictureAsync({
         quality: 0.8,
       });
 
-      if (!result.canceled && result.assets && result.assets.length > 0) {
-        setSelectedImage(result.assets[0]);
+      if (photo?.uri) {
+        setSelectedImage({
+          uri: photo.uri,
+          width: photo.width,
+          height: photo.height,
+        });
+        setTorchEnabled(false);
+        setIsPodCameraOpen(false);
+      } else {
+        Alert.alert('Camera Error', 'No image was captured. Please try again.');
       }
     } catch (err) {
-      console.error('Camera capture error:', err);
-      Alert.alert('Camera Error', err.message || 'Failed to open camera');
+      console.error('Photo capture error:', err);
+      Alert.alert('Camera Error', err.message || 'Failed to capture photo');
+    } finally {
+      setCapturingPhoto(false);
     }
   };
 
@@ -186,7 +243,8 @@ ${podUrl}`;
     const formData = new FormData();
     const filename = selectedImage.uri.split('/').pop() || `pod_${gcData.gc_number}.jpg`;
     const match = /\.(\w+)$/.exec(filename);
-    const type = match ? `image/${match[1]}` : `image/jpeg`;
+    const ext = match ? match[1].toLowerCase() : 'jpeg';
+    const type = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
 
     formData.append('pod_file', {
       uri: selectedImage.uri,
@@ -383,6 +441,82 @@ ${podUrl}`;
           </View>
         </SafeAreaView>
       </Modal>
+
+      {/* In-App POD Camera Modal */}
+      <Modal
+        visible={isPodCameraOpen}
+        animationType="slide"
+        onRequestClose={() => {
+          setTorchEnabled(false);
+          setIsPodCameraOpen(false);
+        }}
+      >
+        <SafeAreaView style={{ flex: 1, backgroundColor: '#000' }}>
+          <View style={{ flex: 1, backgroundColor: '#000' }}>
+            <CameraView
+              ref={podCameraRef}
+              style={{ flex: 1 }}
+              facing={cameraFacing}
+              mode="picture"
+              enableTorch={torchEnabled}
+              onCameraReady={() => setCameraReady(true)}
+              onMountError={(event) => {
+                console.error('POD camera mount error:', event);
+                setIsPodCameraOpen(false);
+                Alert.alert('Camera Error', event?.message || 'Unable to start camera preview.');
+              }}
+            />
+
+            {/* Top Controls */}
+            <View style={styles.podCameraTopBar}>
+              <TouchableOpacity
+                style={styles.podCameraIconBtn}
+                onPress={() => {
+                  setTorchEnabled(false);
+                  setIsPodCameraOpen(false);
+                }}
+              >
+                <Ionicons name="close" size={26} color="#fff" />
+              </TouchableOpacity>
+
+              <Text style={styles.podCameraTitle}>Capture POD Photo</Text>
+
+              <View style={styles.podCameraRightActions}>
+                <TouchableOpacity
+                  style={styles.podCameraIconBtn}
+                  onPress={() => setTorchEnabled((prev) => !prev)}
+                >
+                  <Ionicons name={torchEnabled ? 'flash' : 'flash-off'} size={22} color={torchEnabled ? '#facc15' : '#fff'} />
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.podCameraIconBtn}
+                  onPress={() => setCameraFacing((prev) => (prev === 'back' ? 'front' : 'back'))}
+                >
+                  <Ionicons name="camera-reverse-outline" size={22} color="#fff" />
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            {/* Bottom Shutter Bar */}
+            <View style={styles.podCameraBottomBar}>
+              <Text style={styles.podCameraHint}>
+                {cameraReady ? 'Tap the button below to capture signed POD' : 'Starting camera...'}
+              </Text>
+              <TouchableOpacity
+                style={[styles.shutterOuter, (!cameraReady || capturingPhoto) && { opacity: 0.5 }]}
+                onPress={handleTakePodPhoto}
+                disabled={!cameraReady || capturingPhoto}
+              >
+                {capturingPhoto ? (
+                  <ActivityIndicator color="#2563eb" size="small" />
+                ) : (
+                  <View style={styles.shutterInner} />
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </SafeAreaView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -533,5 +667,37 @@ const styles = StyleSheet.create({
   },
   closeScannerBtn: {
     position: 'absolute', top: 40, right: 20, backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: 24, padding: 8
+  },
+  podCameraTopBar: {
+    position: 'absolute', top: 20, left: 16, right: 16,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+  },
+  podCameraTitle: {
+    color: '#fff', fontSize: 16, fontWeight: '700',
+    backgroundColor: 'rgba(0,0,0,0.45)', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16,
+  },
+  podCameraRightActions: {
+    flexDirection: 'row', gap: 10,
+  },
+  podCameraIconBtn: {
+    width: 44, height: 44, borderRadius: 22,
+    backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center',
+  },
+  podCameraBottomBar: {
+    position: 'absolute', bottom: 28, left: 0, right: 0,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  podCameraHint: {
+    color: '#e2e8f0', fontSize: 13, fontWeight: '600', marginBottom: 16,
+    backgroundColor: 'rgba(0,0,0,0.5)', paddingHorizontal: 14, paddingVertical: 6, borderRadius: 14,
+  },
+  shutterOuter: {
+    width: 76, height: 76, borderRadius: 38,
+    borderWidth: 4, borderColor: '#fff',
+    alignItems: 'center', justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.2)',
+  },
+  shutterInner: {
+    width: 58, height: 58, borderRadius: 29, backgroundColor: '#fff',
   }
 });

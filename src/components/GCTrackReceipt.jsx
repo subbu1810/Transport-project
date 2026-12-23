@@ -228,7 +228,7 @@ const GCTrackReceipt = ({ waybill, companyDetails, branches = [], currentUser, s
                                         <td className="py-0.5">{art.article_type}</td>
                                         <td className="text-right py-0.5">{art.no_of_articles}</td>
                                         <td className="text-right py-0.5">{parseFloat(art.charged_weight || 0).toFixed(2)}</td>
-                                        <td className="text-right py-0.5">{parseFloat(art.freight || art.rate || 0).toFixed(2)}</td>
+                                        <td className="text-right py-0.5">{hideAmounts ? '' : parseFloat(art.freight || art.rate || 0).toFixed(2)}</td>
                                         {!hideAmounts && (
                                             <>
                                                 <td className="text-right py-0.5">{parseFloat(art.total || 0).toFixed(2)}</td>
