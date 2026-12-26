@@ -611,9 +611,18 @@ class WaybillController extends Controller
                 }
             }
 
-            // Update articles if provided
-            if ($articlesData) {
-                foreach ($articlesData as $articleData) {
+            // Sync articles if provided (update existing, create new, delete removed)
+            if ($request->has('articles')) {
+                $articleList = $articlesData ?? [];
+                $keptIds = collect($articleList)->pluck('id')->filter()->values()->all();
+
+                if (!empty($keptIds)) {
+                    $waybill->articles()->whereNotIn('id', $keptIds)->delete();
+                } else {
+                    $waybill->articles()->delete();
+                }
+
+                foreach ($articleList as $articleData) {
                     if (isset($articleData['id'])) {
                         // Update existing article
                         $article = WaybillArticle::find($articleData['id']);

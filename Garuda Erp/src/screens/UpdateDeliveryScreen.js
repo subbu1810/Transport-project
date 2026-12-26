@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Picker } from '@react-native-picker/picker';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import api from '../services/api';
@@ -25,6 +26,7 @@ const RTO_REASONS = [
 ];
 
 export default function UpdateDeliveryScreen({ navigation }) {
+  const insets = useSafeAreaInsets();
   const [permission, requestPermission] = useCameraPermissions();
   const [isScannerOpen, setIsScannerOpen] = useState(false);
 
@@ -76,7 +78,7 @@ export default function UpdateDeliveryScreen({ navigation }) {
   const handleSearch = async (searchGcNumber = gcNumber) => {
     const numToSearch = (typeof searchGcNumber === 'string' ? searchGcNumber : gcNumber).trim().toUpperCase();
     if (!numToSearch) {
-      Alert.alert('Error', getErrorMessage(error, 'Please enter a GC Number'));
+      Alert.alert('Validation Error', 'Please enter a GC Number');
       return;
     }
     
@@ -213,7 +215,7 @@ export default function UpdateDeliveryScreen({ navigation }) {
     formData.append('delivered_branch_id', finalBranchId);
     formData.append('delivered_branch_name', finalBranchName);
     
-    if (status === 'Delivered' && deliveryData?.account_type === 'topay') {
+    if (status === 'Delivered' && ['topay', 'to_pay'].includes((deliveryData?.account_type || '').toLowerCase())) {
       formData.append('payment_method', paymentMethod);
       formData.append('cash_received', cashReceived ? 'true' : 'false');
     }
@@ -391,7 +393,7 @@ export default function UpdateDeliveryScreen({ navigation }) {
                     <Text style={styles.inputLabel}>Receiver Name</Text>
                     <TextInput style={styles.input} placeholder="Name of person receiving" value={receiverName} onChangeText={setReceiverName} />
                     
-                    {deliveryData?.account_type === 'topay' && (
+                    {['topay', 'to_pay'].includes((deliveryData?.account_type || '').toLowerCase()) && (
                       <>
                         <Text style={styles.inputLabel}>Discount (Rs.)</Text>
                         <TextInput style={styles.input} placeholder="0" keyboardType="numeric" value={discount} onChangeText={setDiscount} />
@@ -450,7 +452,7 @@ export default function UpdateDeliveryScreen({ navigation }) {
               <View style={styles.scannerTarget} />
             </View>
             <TouchableOpacity 
-              style={styles.closeScannerBtn}
+              style={[styles.closeScannerBtn, { top: Math.max(24, insets.top + 12) }]}
               onPress={() => setIsScannerOpen(false)}
             >
               <Ionicons name="close" size={32} color="#fff" />

@@ -6,11 +6,14 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import api, { API_URL } from '../services/api';
-import { getCachedApiUrl } from '../services/transportConfig';
+import { resolveStorageUrl } from '../services/transportConfig';
 import { getErrorMessage } from '../utils/errorHandler';
+import ImageCropModal from '../components/ImageCropModal';
 
 export default function UploadPODScreen({ navigation }) {
+  const insets = useSafeAreaInsets();
   const [cameraPermission, requestCameraPermission] = useCameraPermissions();
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [isPodCameraOpen, setIsPodCameraOpen] = useState(false);
@@ -20,6 +23,9 @@ export default function UploadPODScreen({ navigation }) {
   const [torchEnabled, setTorchEnabled] = useState(false);
   const podCameraRef = useRef(null);
 
+  const [isCropModalOpen, setIsCropModalOpen] = useState(false);
+  const [cropTargetImage, setCropTargetImage] = useState(null);
+
   const [gcNumber, setGcNumber] = useState('');
   const [loading, setLoading] = useState(false);
   const [gcData, setGcData] = useState(null);
@@ -28,15 +34,7 @@ export default function UploadPODScreen({ navigation }) {
   const [uploading, setUploading] = useState(false);
 
   // Helper to dynamically resolve full POD URL based on active transport
-  const getPodUrl = (deliveryProof) => {
-    if (!deliveryProof) return '';
-    if (deliveryProof.startsWith('http://') || deliveryProof.startsWith('https://')) {
-      return deliveryProof;
-    }
-    const baseUrl = getCachedApiUrl() || API_URL || 'https://api.lifetransport.ssquareg.com/api/v1';
-    const storageBase = baseUrl.replace(/\/api(?:\/v1)?\/?$/, '/storage');
-    return `${storageBase}/${deliveryProof.replace(/^\/+/, '')}`;
-  };
+  const getPodUrl = (deliveryProof) => resolveStorageUrl(deliveryProof, API_URL);
 
   const handleDownloadPOD = async (podUrl) => {
     try {
@@ -167,12 +165,13 @@ ${podUrl}`;
 
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        allowsEditing: true,
-        quality: 0.8,
+        allowsEditing: false,
+        quality: 0.95,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
-        setSelectedImage(result.assets[0]);
+        setCropTargetImage(result.assets[0]);
+        setIsCropModalOpen(true);
       }
     } catch (err) {
       console.error('Gallery picker error:', err);
@@ -210,13 +209,14 @@ ${podUrl}`;
       });
 
       if (photo?.uri) {
-        setSelectedImage({
+        setTorchEnabled(false);
+        setIsPodCameraOpen(false);
+        setCropTargetImage({
           uri: photo.uri,
           width: photo.width,
           height: photo.height,
         });
-        setTorchEnabled(false);
-        setIsPodCameraOpen(false);
+        setIsCropModalOpen(true);
       } else {
         Alert.alert('Camera Error', 'No image was captured. Please try again.');
       }
@@ -379,6 +379,16 @@ ${podUrl}`;
               {selectedImage ? (
                 <View style={styles.imagePreviewContainer}>
                   <Image source={{ uri: selectedImage.uri }} style={styles.imagePreview} />
+                  <TouchableOpacity
+                    style={styles.cropAgainBtn}
+                    onPress={() => {
+                      setCropTargetImage(selectedImage);
+                      setIsCropModalOpen(true);
+                    }}
+                  >
+                    <Ionicons name="crop" size={16} color="#fff" style={{ marginRight: 4 }} />
+                    <Text style={styles.cropAgainText}>Crop / Rotate</Text>
+                  </TouchableOpacity>
                   <TouchableOpacity style={styles.removeImageBtn} onPress={() => setSelectedImage(null)}>
                     <Ionicons name="close-circle" size={28} color="#ef4444" />
                   </TouchableOpacity>
@@ -433,7 +443,7 @@ ${podUrl}`;
               <View style={styles.scannerTarget} />
             </View>
             <TouchableOpacity 
-              style={styles.closeScannerBtn}
+              style={[styles.closeScannerBtn, { top: Math.max(24, insets.top + 12) }]}
               onPress={() => setIsScannerOpen(false)}
             >
               <Ionicons name="close" size={32} color="#fff" />
@@ -468,7 +478,7 @@ ${podUrl}`;
             />
 
             {/* Top Controls */}
-            <View style={styles.podCameraTopBar}>
+            <View style={[styles.podCameraTopBar, { top: Math.max(16, insets.top + 8) }]}>
               <TouchableOpacity
                 style={styles.podCameraIconBtn}
                 onPress={() => {
@@ -498,7 +508,7 @@ ${podUrl}`;
             </View>
 
             {/* Bottom Shutter Bar */}
-            <View style={styles.podCameraBottomBar}>
+            <View style={[styles.podCameraBottomBar, { bottom: Math.max(24, insets.bottom + 16) }]}>
               <Text style={styles.podCameraHint}>
                 {cameraReady ? 'Tap the button below to capture signed POD' : 'Starting camera...'}
               </Text>
@@ -517,6 +527,21 @@ ${podUrl}`;
           </View>
         </SafeAreaView>
       </Modal>
+
+      {/* In-App POD Crop & Rotate Modal */}
+      <ImageCropModal
+        visible={isCropModalOpen}
+        image={cropTargetImage}
+        onCancel={() => {
+          setIsCropModalOpen(false);
+          setCropTargetImage(null);
+        }}
+        onCropDone={(croppedAsset) => {
+          setSelectedImage(croppedAsset);
+          setIsCropModalOpen(false);
+          setCropTargetImage(null);
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -649,6 +674,15 @@ const styles = StyleSheet.create({
   },
   removeImageBtn: {
     position: 'absolute', top: -10, right: -10, backgroundColor: '#fff', borderRadius: 14
+  },
+  cropAgainBtn: {
+    position: 'absolute', bottom: 10, right: 10,
+    flexDirection: 'row', alignItems: 'center',
+    backgroundColor: 'rgba(15, 23, 42, 0.85)',
+    paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8,
+  },
+  cropAgainText: {
+    color: '#fff', fontSize: 12, fontWeight: '700',
   },
   submitBtn: {
     backgroundColor: '#16a34a', borderRadius: 8, height: 48,

@@ -56,6 +56,7 @@ const GCTrackReceipt = ({ waybill, companyDetails, branches = [], currentUser, s
             {[1, 2, 3].map((copyNum) => {
                 const isAccountOrPaid = waybill.account_type?.toUpperCase() === 'ACCOUNT' || waybill.account_type?.toUpperCase() === 'PAID';
                 const hideAmounts = isAccountOrPaid && (copyNum === 1 || copyNum === 2);
+                const hideRate = copyNum === 1 || copyNum === 2;
 
                 return (
                     <div key={copyNum} className={`receipt-copy ${onlyContent ? 'mb-0' : 'mb-[4mm]'}`} style={{
@@ -228,7 +229,7 @@ const GCTrackReceipt = ({ waybill, companyDetails, branches = [], currentUser, s
                                         <td className="py-0.5">{art.article_type}</td>
                                         <td className="text-right py-0.5">{art.no_of_articles}</td>
                                         <td className="text-right py-0.5">{parseFloat(art.charged_weight || 0).toFixed(2)}</td>
-                                        <td className="text-right py-0.5">{hideAmounts ? '' : parseFloat(art.freight || art.rate || 0).toFixed(2)}</td>
+                                        <td className="text-right py-0.5">{hideRate ? '' : parseFloat(art.freight || art.rate || 0).toFixed(2)}</td>
                                         {!hideAmounts && (
                                             <>
                                                 <td className="text-right py-0.5">{parseFloat(art.total || 0).toFixed(2)}</td>

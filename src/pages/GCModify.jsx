@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react'
-import { Search, Save, RotateCcw, CheckCircle, XCircle, X, HelpCircle } from 'lucide-react'
+import { Search, Save, RotateCcw, CheckCircle, XCircle, X, HelpCircle, Trash2 } from 'lucide-react'
 import { API_BASE_URL, STORAGE_URL } from '../config/api';
 
 function GCModify() {
@@ -216,6 +216,11 @@ function GCModify() {
 
         newArticles[index] = updated;
         setArticles(newArticles);
+      }
+
+      const handleDeleteArticle = (index) => {
+        if (!saveEnabled || articles.length <= 1) return;
+        setArticles(prev => prev.filter((_, i) => i !== index));
       }
 
       // Recalculate global totals when articles change
@@ -599,11 +604,12 @@ function GCModify() {
                         <th className="px-2 py-2 text-left font-bold">Act Wt</th>
                         <th className="px-2 py-2 text-left font-bold">Charged Wt</th>
                         <th className="px-2 py-2 text-left font-bold">Total Freight</th>
+                        <th className="px-2 py-2 text-center font-bold">Action</th>
                       </tr>
                     </thead>
                     <tbody>
                       {articles.map((article, idx) => (
-                        <tr key={idx} className="border-b hover:bg-green-50">
+                        <tr key={article.id || idx} className="border-b hover:bg-green-50">
                           <td className="px-2 py-1">{article.article_type || '-'}</td>
                           <td className="px-2 py-1">
                             <input type="number" value={article.no_of_articles || ''} onChange={(e) => handleArticleChange(idx, 'no_of_articles', e.target.value)} disabled={!saveEnabled} className="w-16 px-1 py-1 text-xs border border-gray-300 rounded focus:border-green-500 focus:ring-1 focus:ring-green-200 outline-none disabled:bg-gray-100" />
@@ -626,6 +632,17 @@ function GCModify() {
                             <input type="number" step="0.01" value={article.charged_weight || ''} onChange={(e) => handleArticleChange(idx, 'charged_weight', e.target.value)} disabled={!saveEnabled} className="w-16 px-1 py-1 text-xs border border-gray-300 rounded focus:border-green-500 focus:ring-1 focus:ring-green-200 outline-none disabled:bg-gray-100" />
                           </td>
                           <td className="px-2 py-1 font-black text-green-700">₹{parseFloat(article.amount || 0).toFixed(2)}</td>
+                          <td className="px-2 py-1 text-center">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteArticle(idx)}
+                              disabled={!saveEnabled || articles.length <= 1}
+                              title={articles.length <= 1 ? 'At least one article is required' : 'Delete article'}
+                              className="p-1 text-red-500 hover:text-red-700 hover:bg-red-50 rounded transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </td>
                         </tr>
                       ))}
                     </tbody>

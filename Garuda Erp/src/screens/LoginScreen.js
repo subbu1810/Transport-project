@@ -194,7 +194,15 @@ export default function LoginScreen({ navigation }) {
             </View>
           </View>
 
-          <TouchableOpacity style={styles.forgotPassword}>
+          <TouchableOpacity
+            style={styles.forgotPassword}
+            onPress={() =>
+              Alert.alert(
+                'Password Reset',
+                'Please contact your Branch Admin or Superadmin to reset your password.'
+              )
+            }
+          >
             <Text style={styles.forgotPasswordText}>Forgot Password?</Text>
           </TouchableOpacity>
 

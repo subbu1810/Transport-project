@@ -5,12 +5,14 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Picker } from '@react-native-picker/picker';
 import api from '../services/api';
 import { getErrorMessage } from '../utils/errorHandler';
 
 export default function GCInwardScreen({ navigation }) {
+  const insets = useSafeAreaInsets();
   const [permission, requestPermission] = useCameraPermissions();
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [manualInput, setManualInput] = useState('');
@@ -119,7 +121,7 @@ export default function GCInwardScreen({ navigation }) {
         received_branch_id: branchToUse,
         received_date: new Date().toISOString().split('T')[0],
         remarks: "Inwarded via Mobile App Scanner",
-        inward_by: user.id
+        inward_by: user?.id
       };
 
       const response = await api.post('/waybills/bulk-inward', payload);
@@ -144,7 +146,7 @@ export default function GCInwardScreen({ navigation }) {
 
   const renderScannerModal = () => (
     <Modal visible={isScannerOpen} animationType="slide" transparent={false}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: '#000' }}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: '#000', paddingTop: insets.top, paddingBottom: insets.bottom }}>
         <View style={styles.scannerHeader}>
           <TouchableOpacity onPress={() => setIsScannerOpen(false)} style={styles.closeBtn}>
             <Ionicons name="close" size={28} color="#fff" />

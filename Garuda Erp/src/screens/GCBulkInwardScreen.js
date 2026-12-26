@@ -41,7 +41,7 @@ export default function GCBulkInwardScreen({ navigation }) {
       if (userData) {
         currentUser = JSON.parse(userData);
         setUser(currentUser);
-        setInwardBranch(currentUser.branch_id || '');
+        setInwardBranch((currentUser.branch_id ?? '').toString());
       }
 
       const response = await api.get('/branches');
@@ -120,7 +120,7 @@ export default function GCBulkInwardScreen({ navigation }) {
         received_branch_id: branchToUse,
         received_date: new Date().toISOString().split('T')[0],
         remarks: "Bulk Inward from Manifest",
-        inward_by: user.id
+        inward_by: user?.id
       };
 
       const response = await api.post('/waybills/bulk-inward', payload);

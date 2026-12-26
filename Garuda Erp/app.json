@@ -2,7 +2,7 @@
   "expo": {
     "name": "Garuda Erp",
     "slug": "mobile_app",
-    "version": "1.0.3",
+    "version": "1.0.4",
     "orientation": "portrait",
     "icon": "./assets/garuda-logo.png",
     "scheme": "mobileapp",
@@ -17,13 +17,16 @@
       },
       "predictiveBackGestureEnabled": false,
       "package": "com.subbu1810.mobile_app",
-      "versionCode": 7,
+      "versionCode": 8,
       "permissions": [
         "android.permission.INTERNET",
-        "android.permission.CAMERA",
-        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.CAMERA"
+      ],
+      "blockedPermissions": [
         "android.permission.READ_MEDIA_IMAGES",
-        "android.permission.WRITE_EXTERNAL_STORAGE"
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.SYSTEM_ALERT_WINDOW"
       ]
     },
     "web": {
@@ -31,12 +34,19 @@
       "favicon": "./assets/garuda-logo.png"
     },
     "plugins": [
-      "expo-camera",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Garuda ERP to access your camera to capture proof of delivery and scan barcodes.",
+          "recordAudioAndroid": false
+        }
+      ],
       [
         "expo-image-picker",
         {
           "cameraPermission": "Allow Garuda ERP to access your camera to capture proof of delivery.",
-          "photosPermission": "Allow Garuda ERP to access your photos for proof of delivery."
+          "photosPermission": "Allow Garuda ERP to access your photos for proof of delivery.",
+          "microphonePermission": false
         }
       ],
       [

@@ -11,6 +11,31 @@ export const getCachedApiUrl = () => cachedApiUrl;
 export const setCachedApiUrl = (url) => { cachedApiUrl = url; };
 
 /**
+ * Resolve a relative storage path (logo, POD, QR) into a full HTTPS URL
+ * using the active transport's API base URL.
+ */
+export const resolveStorageUrl = (path, fallbackApiUrl = 'https://api.lifetransport.ssquareg.io/api/v1') => {
+  if (!path) return '';
+  if (path.startsWith('http://') || path.startsWith('https://')) {
+    return path;
+  }
+  const baseUrl = cachedApiUrl || fallbackApiUrl;
+  const storageBase = baseUrl.replace(/\/api(?:\/v1)?\/?$/, '/storage');
+  return `${storageBase}/${path.replace(/^\/+/, '')}`;
+};
+
+/**
+ * Normalize account_type strings to canonical backend values ('topay', 'paid', 'account').
+ */
+export const normalizeAccountType = (type) => {
+  const val = (type || '').toString().trim().toLowerCase();
+  if (val === 'to_pay' || val === 'to pay' || val === 'topay') return 'topay';
+  if (val === 'tbb' || val === 'account') return 'account';
+  if (val === 'paid' || val === 'cash') return 'paid';
+  return val;
+};
+
+/**
  * Retrieve saved list of transports scanned / used on this device
  */
 export const getSavedTransports = async () => {

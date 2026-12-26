@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   getTransportConfig,
@@ -26,6 +27,7 @@ import {
 } from '../services/transportConfig';
 
 export default function CompanySetupScreen({ navigation, route }) {
+  const insets = useSafeAreaInsets();
   const canCancel = route.params?.canCancel ?? false;
 
   const [permission, requestPermission] = useCameraPermissions();
@@ -308,7 +310,7 @@ export default function CompanySetupScreen({ navigation, route }) {
 
       {/* CAMERA SCANNER MODAL */}
       <Modal visible={isScannerOpen} animationType="slide" transparent={false}>
-        <SafeAreaView style={styles.scannerSafeArea}>
+        <SafeAreaView style={[styles.scannerSafeArea, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
           <StatusBar barStyle="light-content" backgroundColor="#000000" />
           
           <View style={styles.scannerHeader}>

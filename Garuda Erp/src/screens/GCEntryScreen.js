@@ -11,6 +11,7 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import api from '../services/api';
+import { normalizeAccountType } from '../services/transportConfig';
 import { Ionicons } from '@expo/vector-icons';
 import { getErrorMessage } from '../utils/errorHandler';
 
@@ -140,7 +141,7 @@ export default function GCEntryScreen({ navigation }) {
     declared: '',
     eWayBillNo: '',
     taxPayableBy: 'consignor',
-    accountType: 'to_pay',
+    accountType: 'topay',
     gstPercent: '0',
     gstAmount: '0.00',
     grandTotal: '0.00',
@@ -248,10 +249,76 @@ export default function GCEntryScreen({ navigation }) {
     return { ...updated, amount, ddTotal, handlingTotal };
   };
 
+  const applyMasterRatesToArticles = (consignorId, destId, currentArticles) => {
+    return currentArticles.map(art => {
+      if (!art.type) return art;
+      const customRate = consignorId && destId && rates.find(r =>
+        parseInt(r.consignor_id) === parseInt(consignorId) &&
+        parseInt(r.destination_id) === parseInt(destId) &&
+        r.article_type === art.type &&
+        r.is_active
+      );
+
+      if (customRate) {
+        return calculateArticle({
+          ...art,
+          rate: 0,
+          freight: parseFloat(customRate.freight_charges) || 0,
+          handlingRate: parseFloat(customRate.handling_charges) || 0,
+          ddRate: parseFloat(customRate.dd_charges) || 0,
+        });
+      }
+      return art;
+    });
+  };
+
+  const handleConsignorSelect = (consignorId) => {
+    const selected = consignors.find(c => parseInt(c.id) === parseInt(consignorId));
+    setFormData(prev => ({
+      ...prev,
+      consignor: consignorId,
+      stationary: (selected?.stationary_charges !== undefined && selected?.stationary_charges !== null)
+        ? selected.stationary_charges.toString()
+        : prev.stationary,
+      accountType: selected?.freight_account ? normalizeAccountType(selected.freight_account) : prev.accountType,
+    }));
+    setArticles(prev => applyMasterRatesToArticles(consignorId, formData.to, prev));
+  };
+
+  const handleDestinationSelect = (destId) => {
+    setFormData(prev => ({ ...prev, to: destId, consignee: '' }));
+    setArticles(prev => applyMasterRatesToArticles(formData.consignor, destId, prev));
+  };
+
   const handleArticleChange = (id, field, value) => {
     setArticles(articles.map(a => {
       if (a.id === id) {
         let updated = { ...a, [field]: value };
+        if (field === 'freight') {
+          updated.rate = 0;
+        }
+        if (field === 'type') {
+          const customRate = formData.consignor && formData.to && rates.find(r =>
+            parseInt(r.consignor_id) === parseInt(formData.consignor) &&
+            parseInt(r.destination_id) === parseInt(formData.to) &&
+            r.article_type === value &&
+            r.is_active
+          );
+          if (customRate) {
+            updated.rate = 0;
+            updated.freight = parseFloat(customRate.freight_charges) || 0;
+            updated.handlingRate = parseFloat(customRate.handling_charges) || 0;
+            updated.ddRate = parseFloat(customRate.dd_charges) || 0;
+          } else {
+            const lookup = articleTypes.find(l => l.code === value);
+            if (lookup) {
+              updated.rate = parseFloat(lookup.value) || 0;
+              updated.freight = 0;
+              updated.handlingRate = 0;
+              updated.ddRate = 0;
+            }
+          }
+        }
         return calculateArticle(updated);
       }
       return a;
@@ -329,6 +396,35 @@ export default function GCEntryScreen({ navigation }) {
 
       const response = await api.post('/waybills', payload);
       if (response.data.success) {
+        const defaultFrom = currentUser && currentUser.role !== 'superadmin' ? currentUser.branch_id : formData.from;
+        setFormData({
+          billDate: new Date().toISOString().split('T')[0],
+          from: defaultFrom,
+          to: '',
+          consignor: '',
+          consignee: '',
+          articleDesc: '',
+          totalArticles: '0',
+          freight: '0.00',
+          dd: '0.00',
+          handling: '0.00',
+          stationary: '0.00',
+          totalAmount: '0.00',
+          invoiceNo: '',
+          declared: '',
+          eWayBillNo: '',
+          taxPayableBy: 'consignor',
+          accountType: 'topay',
+          gstPercent: '0',
+          gstAmount: '0.00',
+          grandTotal: '0.00',
+          remarks: '',
+          cashReceived: false,
+        });
+        setArticles([
+          { id: Date.now(), type: '', noOfArticles: '', rate: 0, total: 0, ddRate: 0, ddTotal: 0, handlingRate: 0, handlingTotal: 0, freight: 0, actWt: '', chargedWt: '', amount: 0 }
+        ]);
+        setActiveSection('route');
         Alert.alert('Success', 'GC Saved Successfully!', [{ text: 'OK', onPress: () => navigation.goBack() }]);
       } else {
         Alert.alert('Error', response.data.message || 'Failed to save GC');
@@ -402,19 +498,21 @@ export default function GCEntryScreen({ navigation }) {
                 <CustomSelect 
                   label="From Branch" value={formData.from} 
                   options={branches.map(b => ({id: b.id, label: b.branch_name}))}
-                  onSelect={v => setFormData({...formData, from: v})} 
+                  onSelect={v => setFormData({...formData, from: v, consignor: ''})} 
                   placeholder="Select Branch" 
                   disabled={currentUser && currentUser.role !== 'superadmin'}
                 />
                 <CustomSelect 
                   label="To Destination" value={formData.to} 
                   options={destinations.map(d => ({id: d.id, label: d.city_name || d.branch_name}))}
-                  onSelect={v => setFormData({...formData, to: v, consignee: ''})} placeholder="Select Destination" 
+                  onSelect={handleDestinationSelect} placeholder="Select Destination" 
                 />
                 <CustomSelect 
                   label="Consignor (Sender)" value={formData.consignor} 
-                  options={consignors.map(c => ({id: c.id, label: `${c.name} (${c.code || 'N/A'})`}))}
-                  onSelect={v => setFormData({...formData, consignor: v})} placeholder="Select Consignor" 
+                  options={consignors
+                    .filter(c => !formData.from || parseInt(c.branch_id) === parseInt(formData.from))
+                    .map(c => ({id: c.id, label: `${c.name} (${c.code || 'N/A'})`}))}
+                  onSelect={handleConsignorSelect} placeholder="Select Consignor" 
                 />
                 <CustomSelect 
                   label="Consignee (Receiver)" value={formData.consignee} 
@@ -423,7 +521,7 @@ export default function GCEntryScreen({ navigation }) {
                 />
                 <SegmentedControl 
                   label="Pay Type" value={formData.accountType} 
-                  options={[{id: 'to_pay', label: 'To Pay'}, {id: 'paid', label: 'Paid'}, {id: 'tbb', label: 'Account'}]}
+                  options={[{id: 'topay', label: 'To Pay'}, {id: 'paid', label: 'Paid'}, {id: 'account', label: 'Account'}]}
                   onSelect={v => setFormData({...formData, accountType: v})} 
                 />
                 <SegmentedControl 
@@ -592,6 +690,10 @@ export default function GCEntryScreen({ navigation }) {
 
             {activeSection === 'info' && (
               <View style={styles.accordionBody}>
+                <View style={styles.inputGroup}>
+                  <Text style={styles.label}>Article Description</Text>
+                  <TextInput style={styles.input} placeholder="e.g. Hardware Boxes" value={formData.articleDesc} onChangeText={t => setFormData({...formData, articleDesc: t})} />
+                </View>
                 <View style={styles.inputGroup}>
                   <Text style={styles.label}>E-Way Bill No</Text>
                   <TextInput style={styles.input} value={formData.eWayBillNo} onChangeText={t => setFormData({...formData, eWayBillNo: t})} />

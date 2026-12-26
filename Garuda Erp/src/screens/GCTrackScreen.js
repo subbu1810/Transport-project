@@ -4,8 +4,9 @@ import {
   Alert, SafeAreaView, ActivityIndicator, LayoutAnimation, UIManager, Platform, Image, Linking, Share, Modal, Pressable
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import api, { API_URL } from '../services/api';
-import { getCachedApiUrl } from '../services/transportConfig';
+import { resolveStorageUrl } from '../services/transportConfig';
 import { getErrorMessage } from '../utils/errorHandler';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -14,18 +15,22 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
 
 const statusConfig = {
   'PENDING': { color: '#d97706', bg: '#fef3c7', text: 'PENDING' },
+  'BOOKED': { color: '#d97706', bg: '#fef3c7', text: 'BOOKED' },
   'DISPATCHED': { color: '#2563eb', bg: '#dbeafe', text: 'DISPATCHED' },
   'LOCAL_TRIP': { color: '#9333ea', bg: '#f3e8ff', text: 'LOCAL TRIP' },
   'RECEIVED': { color: '#0d9488', bg: '#ccfbf1', text: 'RECEIVED' },
   'INWARDED': { color: '#0d9488', bg: '#ccfbf1', text: 'INWARDED' },
-  'Delivered': { color: '#16a34a', bg: '#dcfce7', text: 'DELIVERED' },
-  'RTO (Return to Origin)': { color: '#dc2626', bg: '#fee2e2', text: 'RTO' },
-  'Out for Delivery': { color: '#0891b2', bg: '#cffafe', text: 'OUT FOR DELIVERY' },
-  'Arrived at Destination': { color: '#4f46e5', bg: '#e0e7ff', text: 'ARRIVED' },
+  'DELIVERED': { color: '#16a34a', bg: '#dcfce7', text: 'DELIVERED' },
+  'RTO (RETURN TO ORIGIN)': { color: '#dc2626', bg: '#fee2e2', text: 'RTO' },
+  'OUT FOR DELIVERY': { color: '#0891b2', bg: '#cffafe', text: 'OUT FOR DELIVERY' },
+  'ARRIVED AT DESTINATION': { color: '#4f46e5', bg: '#e0e7ff', text: 'ARRIVED' },
+  'NOT DELIVERED': { color: '#dc2626', bg: '#fee2e2', text: 'NOT DELIVERED' },
+  'CANCELLED': { color: '#dc2626', bg: '#fee2e2', text: 'CANCELLED' },
 };
 
 const StatusBadge = ({ status }) => {
-  const config = statusConfig[status] || { color: '#64748b', bg: '#f1f5f9', text: status || 'UNKNOWN' };
+  const key = (status || '').toString().trim().toUpperCase();
+  const config = statusConfig[key] || { color: '#64748b', bg: '#f1f5f9', text: status || 'UNKNOWN' };
   return (
     <View style={[styles.badge, { backgroundColor: config.bg, borderColor: config.color }]}>
       <View style={[styles.badgeDot, { backgroundColor: config.color }]} />
@@ -35,21 +40,14 @@ const StatusBadge = ({ status }) => {
 };
 
 export default function GCTrackScreen({ navigation }) {
+  const insets = useSafeAreaInsets();
   const [gcNumber, setGcNumber] = useState('');
   const [trackingData, setTrackingData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [isImageModalOpen, setIsImageModalOpen] = useState(false);
 
   // Helper to dynamically resolve full POD URL based on active transport
-  const getPodUrl = (deliveryProof) => {
-    if (!deliveryProof) return '';
-    if (deliveryProof.startsWith('http://') || deliveryProof.startsWith('https://')) {
-      return deliveryProof;
-    }
-    const baseUrl = getCachedApiUrl() || API_URL || 'https://api.lifetransport.ssquareg.com/api/v1';
-    const storageBase = baseUrl.replace(/\/api(?:\/v1)?\/?$/, '/storage');
-    return `${storageBase}/${deliveryProof.replace(/^\/+/, '')}`;
-  };
+  const getPodUrl = (deliveryProof) => resolveStorageUrl(deliveryProof, API_URL);
 
   const handleDownloadPOD = async (podUrl, gcNum) => {
     try {
@@ -595,7 +593,7 @@ ${podUrl}`;
 
       {/* FULLSCREEN POD IMAGE MODAL */}
       <Modal visible={isImageModalOpen} transparent={true} animationType="fade">
-        <SafeAreaView style={styles.modalBackdrop}>
+        <SafeAreaView style={[styles.modalBackdrop, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
           <View style={styles.modalHeader}>
             <TouchableOpacity 
               style={styles.modalCloseBtn}

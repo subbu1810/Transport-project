@@ -6,8 +6,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { LinearGradient } from 'expo-linear-gradient';
 import api, { API_URL } from '../services/api';
 import { getErrorMessage } from '../utils/errorHandler';
-
-const STORAGE_URL = API_URL.replace('/api/v1', '/storage');
+import { resolveStorageUrl } from '../services/transportConfig';
 
 export default function HomeScreen({ navigation }) {
   const [loading, setLoading] = useState(true);
@@ -70,7 +69,7 @@ export default function HomeScreen({ navigation }) {
         <View style={styles.headerLeft}>
           {user?.transport_logo_url ? (
             <Image 
-              source={{ uri: user.transport_logo_url.startsWith('http') ? user.transport_logo_url : `${STORAGE_URL}/${user.transport_logo_url.replace(/^\/+/, '')}` }} 
+              source={{ uri: resolveStorageUrl(user.transport_logo_url, API_URL) }} 
               style={styles.logo}
               resizeMode="contain"
             />
@@ -199,7 +198,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 20,
     paddingVertical: 10,
-    paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight + 10 : 10,
+    paddingTop: Platform.OS === 'android' && Platform.Version < 35 ? (StatusBar.currentHeight || 0) + 10 : 10,
     backgroundColor: '#ffffff',
     borderBottomWidth: 1,
     borderBottomColor: '#f1f5f9',

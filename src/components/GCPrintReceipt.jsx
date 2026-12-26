@@ -55,6 +55,7 @@ const GCPrintReceipt = ({ waybill, companyDetails, branches = [], currentUser, s
             {[1, 2, 3].map((copyNum) => {
                 const isAccountOrPaid = waybill.account_type?.toUpperCase() === 'ACCOUNT' || waybill.account_type?.toUpperCase() === 'PAID';
                 const hideAmounts = isAccountOrPaid && (copyNum === 1 || copyNum === 2);
+                const hideRate = copyNum === 1 || copyNum === 2;
 
                 return (
                     <div key={copyNum} 
@@ -192,7 +193,7 @@ const GCPrintReceipt = ({ waybill, companyDetails, branches = [], currentUser, s
                                     <tr key={idx} style={{ height: '3.5mm' }}>
                                         <td className={`${cellCls} text-center font-bold`}>{art.no_of_articles}</td>
                                         <td className={`${cellCls} uppercase text-[9px]`}>{art.article_type}</td>
-                                        <td className={`${cellCls} text-right text-[9px]`}>{hideAmounts ? '' : parseFloat(art.freight || art.rate || 0).toFixed(2)}</td>
+                                        <td className={`${cellCls} text-right text-[9px]`}>{hideRate ? '' : parseFloat(art.freight || art.rate || 0).toFixed(2)}</td>
                                         <td className={`${cellCls} text-center text-[9px]`}>{parseFloat(art.actual_weight || 0).toFixed(1)}</td>
                                         <td className={`${cellCls} text-center text-[9px]`}>{parseFloat(art.charged_weight || 0).toFixed(1)}</td>
                                         <td className={`${cellCls} text-[9px]`}>Freight Basic</td>

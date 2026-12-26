@@ -11,6 +11,7 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import api from '../services/api';
+import { normalizeAccountType } from '../services/transportConfig';
 import { Ionicons } from '@expo/vector-icons';
 import { getErrorMessage } from '../utils/errorHandler';
 
@@ -20,7 +21,7 @@ const CustomSelect = ({ label, value, options, onSelect, placeholder, disabled }
   const [search, setSearch] = useState('');
 
   const selectedOption = options.find(o => o.id?.toString() === value?.toString());
-  const filteredOptions = options.filter(o => o.label.toLowerCase().includes(search.toLowerCase()));
+  const filteredOptions = options.filter(o => (o.label || '').toLowerCase().includes((search || '').toLowerCase()));
 
   return (
     <View style={styles.inputGroup}>
@@ -29,8 +30,8 @@ const CustomSelect = ({ label, value, options, onSelect, placeholder, disabled }
         style={[styles.input, disabled && { backgroundColor: '#f1f5f9' }]} 
         onPress={() => !disabled && setModalVisible(true)}
       >
-        <Text style={{ color: selectedOption ? '#0f172a' : '#94a3b8' }}>
-          {selectedOption ? selectedOption.label : placeholder}
+        <Text style={{ color: selectedOption || value ? '#0f172a' : '#94a3b8' }}>
+          {selectedOption ? selectedOption.label : (value || placeholder)}
         </Text>
       </TouchableOpacity>
 
@@ -53,7 +54,7 @@ const CustomSelect = ({ label, value, options, onSelect, placeholder, disabled }
           </View>
           <FlatList 
             data={filteredOptions}
-            keyExtractor={item => item.id.toString()}
+            keyExtractor={(item, index) => (item.id ?? index).toString()}
             renderItem={({ item }) => (
               <TouchableOpacity 
                 style={styles.modalItem}
@@ -109,6 +110,24 @@ const SegmentedControl = ({ label, value, options, onSelect }) => {
   );
 };
 
+const formatLocalDate = (d) => {
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+};
+
+const parseLocalDate = (str) => {
+  if (!str) return new Date();
+  const parts = String(str).split('T')[0].split('-');
+  if (parts.length === 3) {
+    const parsed = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+    if (!isNaN(parsed.getTime())) return parsed;
+  }
+  const fallback = new Date(str);
+  return isNaN(fallback.getTime()) ? new Date() : fallback;
+};
+
 export default function GCModifyScreen({ navigation }) {
   const [loading, setLoading] = useState(true);
   const [searching, setSearching] = useState(false);
@@ -125,9 +144,8 @@ export default function GCModifyScreen({ navigation }) {
   const [articleTypes, setArticleTypes] = useState([]);
   const [rates, setRates] = useState([]);
 
-  // Form State
-  const [formData, setFormData] = useState({
-    billDate: new Date().toISOString().split('T')[0],
+  const getInitialFormData = () => ({
+    billDate: formatLocalDate(new Date()),
     from: '',
     to: '',
     consignor: '',
@@ -143,20 +161,24 @@ export default function GCModifyScreen({ navigation }) {
     declared: '',
     eWayBillNo: '',
     taxPayableBy: 'consignor',
-    accountType: 'to_pay',
+    accountType: 'topay',
     gstPercent: '0',
     gstAmount: '0.00',
     grandTotal: '0.00',
     remarks: '',
-    cashReceived: false,
   });
 
+  // Form State
+  const [formData, setFormData] = useState(getInitialFormData);
+
   const [articles, setArticles] = useState([
-    { id: 1, type: '', noOfArticles: '', rate: 0, total: 0, ddRate: 0, ddTotal: 0, handlingRate: 0, handlingTotal: 0, freight: 0, actWt: '', chargedWt: '', amount: 0 }
+    { id: 1, dbId: null, type: '', noOfArticles: '', rate: 0, total: 0, ddRate: 0, ddTotal: 0, handlingRate: 0, handlingTotal: 0, freight: 0, actWt: '', chargedWt: '', amount: 0 }
   ]);
 
   // Auth State
   const [currentUser, setCurrentUser] = useState(null);
+  const isSuperAdmin = currentUser?.role?.toLowerCase() === 'superadmin';
+  const isAdminOrSuperAdmin = isSuperAdmin || currentUser?.role?.toLowerCase() === 'admin';
 
   // Accordion State
   const [activeSection, setActiveSection] = useState('search');
@@ -164,6 +186,15 @@ export default function GCModifyScreen({ navigation }) {
   const toggleSection = (section) => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setActiveSection(activeSection === section ? null : section);
+  };
+
+  const resetWaybillForm = () => {
+    setWaybillId(null);
+    setShowDatePicker(false);
+    setFormData(getInitialFormData());
+    setArticles([
+      { id: Date.now(), dbId: null, type: '', noOfArticles: '', rate: 0, total: 0, ddRate: 0, ddTotal: 0, handlingRate: 0, handlingTotal: 0, freight: 0, actWt: '', chargedWt: '', amount: 0 }
+    ]);
   };
 
   useEffect(() => {
@@ -180,7 +211,7 @@ export default function GCModifyScreen({ navigation }) {
       if (response.data.success) {
         const { branches: br, destinations: dest, consignors: cons, consignees: cnse, lookups, rates: rts } = response.data.data;
 
-        let userRole = userObj?.role || '';
+        let userRole = (userObj?.role || '').toLowerCase();
         let userBranchId = userObj?.branch_id || '';
 
         let filteredBranches = br || [];
@@ -212,19 +243,31 @@ export default function GCModifyScreen({ navigation }) {
   };
 
   const searchGC = async () => {
-    if (!gcSearchNumber) {
+    const trimmedGc = gcSearchNumber.trim();
+    if (!trimmedGc) {
       Alert.alert('Validation Error', 'Please enter a GC Number to search.');
       return;
     }
-    
+
+    resetWaybillForm();
     setSearching(true);
     try {
-      const response = await api.get(`/waybills/search/${gcSearchNumber}`);
+      const response = await api.get(`/waybills/search/${encodeURIComponent(trimmedGc)}`);
       if (response.data.success && response.data.data) {
         const wb = response.data.data;
+        const isDelivered =
+          wb.status?.toUpperCase() === 'DELIVERED' ||
+          wb.deliver_status?.toUpperCase() === 'DELIVERED';
+        const userIsSuperAdmin = currentUser?.role?.toLowerCase() === 'superadmin';
+
+        if (isDelivered && !userIsSuperAdmin) {
+          Alert.alert('Modification Prohibited', 'This GC has already been DELIVERED and cannot be modified.');
+          setSearching(false);
+          return;
+        }
 
         // Role Validation for Modification
-        if (currentUser && currentUser.role !== 'superadmin') {
+        if (currentUser && !userIsSuperAdmin) {
           if (parseInt(wb.origin_branch_id) !== parseInt(currentUser.branch_id)) {
             Alert.alert('Unauthorized', 'You are not authorized to modify a GC created at another branch.');
             setSearching(false);
@@ -232,10 +275,14 @@ export default function GCModifyScreen({ navigation }) {
           }
         }
 
+        if (isDelivered && userIsSuperAdmin) {
+          Alert.alert('Delivered GC', 'Warning: This GC is already DELIVERED. As Superadmin, Bill Date and details are editable.');
+        }
+
         setWaybillId(wb.id);
         
         setFormData({
-          billDate: wb.bill_date ? wb.bill_date.split('T')[0] : new Date().toISOString().split('T')[0],
+          billDate: wb.bill_date ? String(wb.bill_date).split('T')[0] : formatLocalDate(new Date()),
           from: wb.origin_branch_id?.toString() || '',
           to: wb.destination_id?.toString() || '',
           consignor: wb.consignor_id?.toString() || '',
@@ -250,9 +297,8 @@ export default function GCModifyScreen({ navigation }) {
           invoiceNo: wb.invoice_no || '',
           declared: wb.declared_value?.toString() || '0',
           eWayBillNo: wb.eway_bill_no || '',
-          taxPayableBy: wb.tax_payable_by || '',
-          accountType: wb.account_type?.toLowerCase() || '',
-          cashReceived: wb.cash_received == 1 || wb.cash_received === true,
+          taxPayableBy: (wb.tax_payable_by || 'consignor').toLowerCase(),
+          accountType: normalizeAccountType(wb.account_type),
           gstPercent: wb.gst_percent?.toString() || '0',
           gstAmount: wb.gst_amount?.toString() || '0',
           grandTotal: wb.grand_total?.toString() || '0',
@@ -261,7 +307,8 @@ export default function GCModifyScreen({ navigation }) {
 
         if (wb.articles && wb.articles.length > 0) {
           setArticles(wb.articles.map((art, index) => ({
-            id: index,
+            id: art.id ? `db_${art.id}` : `idx_${index}`,
+            dbId: art.id || null,
             type: art.article_type || '',
             noOfArticles: art.no_of_articles?.toString() || '0',
             rate: parseFloat(art.rate) || 0,
@@ -275,6 +322,8 @@ export default function GCModifyScreen({ navigation }) {
             chargedWt: art.charged_weight?.toString() || '0',
             amount: parseFloat(art.amount) || 0
           })));
+        } else {
+          setArticles([]);
         }
 
         setActiveSection('route');
@@ -291,6 +340,8 @@ export default function GCModifyScreen({ navigation }) {
 
   // Calculation Engine
   useEffect(() => {
+    if (!waybillId) return;
+
     let totals = { articles: 0, freight: 0, dd: 0, handling: 0 };
 
     articles.forEach(a => {
@@ -316,7 +367,7 @@ export default function GCModifyScreen({ navigation }) {
       gstAmount: gstAmount.toFixed(2),
       grandTotal: grandTotal.toFixed(2),
     }));
-  }, [articles, formData.stationary, formData.gstPercent]);
+  }, [articles, formData.stationary, formData.gstPercent, waybillId]);
 
   const calculateArticle = (updated) => {
     const qty = parseFloat(updated.noOfArticles) || 0;
@@ -328,13 +379,16 @@ export default function GCModifyScreen({ navigation }) {
     const ddTotal = qty * (parseFloat(updated.ddRate) || 0);
     const handlingTotal = qty * (parseFloat(updated.handlingRate) || 0);
 
-    return { ...updated, amount, ddTotal, handlingTotal };
+    return { ...updated, amount, total: amount, ddTotal, handlingTotal };
   };
 
   const handleArticleChange = (id, field, value) => {
     setArticles(articles.map(a => {
       if (a.id === id) {
         let updated = { ...a, [field]: value };
+        if (field === 'freight') {
+          updated.rate = 0;
+        }
         return calculateArticle(updated);
       }
       return a;
@@ -343,7 +397,7 @@ export default function GCModifyScreen({ navigation }) {
 
   const addArticle = () => {
     setArticles([...articles, { 
-      id: Date.now(), type: '', noOfArticles: '', rate: 0, total: 0, 
+      id: `new_${Date.now()}`, dbId: null, type: '', noOfArticles: '', rate: 0, total: 0, 
       ddRate: 0, ddTotal: 0, handlingRate: 0, handlingTotal: 0, freight: 0, 
       actWt: '', chargedWt: '', amount: 0 
     }]);
@@ -356,6 +410,19 @@ export default function GCModifyScreen({ navigation }) {
   };
 
   const handleSubmit = async () => {
+    if (!waybillId) {
+      Alert.alert('Validation Error', 'Please search and load a GC first.');
+      return;
+    }
+    if (!formData.from || !formData.to || !formData.consignor || !formData.consignee) {
+      Alert.alert('Validation Error', 'Please select Destination, Consignor, and Consignee.');
+      return;
+    }
+    const declaredValue = parseFloat(formData.declared) || 0;
+    if (declaredValue > 49999 && (!formData.eWayBillNo || formData.eWayBillNo.trim() === '')) {
+      Alert.alert('Validation Error', 'Declared Value exceeds ₹49,999. E-Way Bill No. is mandatory.');
+      return;
+    }
     if (!formData.remarks || formData.remarks.trim() === '') {
       Alert.alert('Validation Error', 'Please add remarks explaining the reason for modification.');
       return;
@@ -365,32 +432,35 @@ export default function GCModifyScreen({ navigation }) {
       setSaving(true);
       const payload = {
         bill_date: formData.billDate,
-        origin_branch_id: parseInt(formData.from),
-        destination_id: parseInt(formData.to),
-        consignor_id: parseInt(formData.consignor),
-        consignee_id: parseInt(formData.consignee),
+        origin_branch_id: parseInt(formData.from, 10),
+        destination_id: parseInt(formData.to, 10),
+        consignor_id: parseInt(formData.consignor, 10),
+        consignee_id: parseInt(formData.consignee, 10),
         article_desc: formData.articleDesc,
-        total_articles: parseInt(formData.totalArticles) || 0,
+        total_articles: parseInt(formData.totalArticles, 10) || 0,
         freight_amount: parseFloat(formData.freight) || 0,
         dd_charges: parseFloat(formData.dd) || 0,
         handling_charges: parseFloat(formData.handling) || 0,
         stationary_charges: parseFloat(formData.stationary) || 0,
         total_amount: parseFloat(formData.totalAmount) || 0,
         invoice_no: formData.invoiceNo,
-        declared_value: parseFloat(formData.declared) || 0,
+        declared_value: declaredValue,
         eway_bill_no: formData.eWayBillNo,
         tax_payable_by: formData.taxPayableBy,
         account_type: formData.accountType,
-        cash_received: formData.accountType === 'paid' ? formData.cashReceived : false,
         gst_percent: parseFloat(formData.gstPercent) || 0,
         gst_amount: parseFloat(formData.gstAmount) || 0,
         grand_total: parseFloat(formData.grandTotal) || 0,
-        remarks: formData.remarks,
+        remarks: formData.remarks.trim(),
+        edit_reason: formData.remarks.trim(),
+        admin_id: currentUser?.id,
+        role: currentUser?.role,
         articles: articles.map(art => ({
+          ...(art.dbId ? { id: art.dbId } : {}),
           article_type: art.type,
-          no_of_articles: parseInt(art.noOfArticles) || 0,
+          no_of_articles: parseInt(art.noOfArticles, 10) || 0,
           rate: parseFloat(art.rate) || 0,
-          total: parseFloat(art.total) || 0,
+          total: parseFloat(art.total ?? art.amount) || 0,
           handling_rate: parseFloat(art.handlingRate) || 0,
           handling_total: parseFloat(art.handlingTotal) || 0,
           dd_rate: parseFloat(art.ddRate) || 0,
@@ -404,6 +474,9 @@ export default function GCModifyScreen({ navigation }) {
 
       const response = await api.put(`/waybills/${waybillId}`, payload);
       if (response.data.success) {
+        resetWaybillForm();
+        setGcSearchNumber('');
+        setActiveSection('search');
         Alert.alert('Success', 'GC Updated Successfully!');
       } else {
         Alert.alert('Error', response.data.message || 'Failed to update GC');
@@ -434,7 +507,7 @@ export default function GCModifyScreen({ navigation }) {
           <View style={{ width: 24 }} />
         </View>
 
-        <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+        <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
           
         {/* SECTION 0: SEARCH GC */}
         <View style={styles.accordionCard}>
@@ -488,23 +561,33 @@ export default function GCModifyScreen({ navigation }) {
               {activeSection === 'route' && (
                 <View style={styles.accordionBody}>
                   <View style={styles.inputGroup}>
-                    <Text style={styles.label}>Bill Date</Text>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                      <Text style={[styles.label, { marginBottom: 0 }]}>Bill Date</Text>
+                      <Text style={{ fontSize: 11, fontWeight: '600', color: isSuperAdmin ? '#16a34a' : '#94a3b8' }}>
+                        {isSuperAdmin ? 'Editable (Superadmin)' : 'Superadmin Only'}
+                      </Text>
+                    </View>
                     <TouchableOpacity 
-                      style={[styles.input, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]} 
-                      onPress={() => setShowDatePicker(true)}
+                      style={[
+                        styles.input,
+                        { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+                        !isSuperAdmin && { backgroundColor: '#f1f5f9' }
+                      ]} 
+                      onPress={() => isSuperAdmin && setShowDatePicker(true)}
+                      disabled={!isSuperAdmin}
                     >
-                      <Text style={{ color: '#0f172a', fontSize: 15 }}>{formData.billDate}</Text>
+                      <Text style={{ color: isSuperAdmin ? '#0f172a' : '#64748b', fontSize: 15 }}>{formData.billDate}</Text>
                       <Ionicons name="calendar-outline" size={20} color="#64748b" />
                     </TouchableOpacity>
-                    {showDatePicker && (
+                    {showDatePicker && isSuperAdmin && (
                       <DateTimePicker
-                        value={new Date(formData.billDate || new Date().toISOString().split('T')[0])}
+                        value={parseLocalDate(formData.billDate)}
                         mode="date"
                         display="default"
                         onChange={(event, selectedDate) => {
                           setShowDatePicker(false);
-                          if (selectedDate) {
-                            setFormData({ ...formData, billDate: selectedDate.toISOString().split('T')[0] });
+                          if (event?.type === 'set' && selectedDate) {
+                            setFormData(prev => ({ ...prev, billDate: formatLocalDate(selectedDate) }));
                           }
                         }}
                       />
@@ -524,17 +607,19 @@ export default function GCModifyScreen({ navigation }) {
                   />
                   <CustomSelect 
                     label="Consignor (Sender)" value={formData.consignor} 
-                    options={consignors.map(c => ({id: c.id, label: `${c.name} (${c.code || 'N/A'})`}))}
+                    options={consignors
+                      .filter(c => !formData.from || parseInt(c.branch_id) === parseInt(formData.from) || parseInt(c.id) === parseInt(formData.consignor))
+                      .map(c => ({id: c.id, label: `${c.name} (${c.code || 'N/A'})`}))}
                     onSelect={v => setFormData({...formData, consignor: v})} placeholder="Select Consignor" 
                   />
                   <CustomSelect 
                     label="Consignee (Receiver)" value={formData.consignee} 
-                    options={consignees.filter(c => !formData.to || parseInt(c.destination_id) === parseInt(formData.to)).map(c => ({id: c.id, label: c.name}))}
+                    options={consignees.filter(c => !formData.to || parseInt(c.destination_id) === parseInt(formData.to) || parseInt(c.id) === parseInt(formData.consignee)).map(c => ({id: c.id, label: c.name}))}
                     onSelect={v => setFormData({...formData, consignee: v})} placeholder="Select Consignee" 
                   />
                   <SegmentedControl 
                     label="Pay Type" value={formData.accountType} 
-                    options={[{id: 'to_pay', label: 'To Pay'}, {id: 'paid', label: 'Paid'}, {id: 'tbb', label: 'Account'}]}
+                    options={[{id: 'topay', label: 'To Pay'}, {id: 'paid', label: 'Paid'}, {id: 'account', label: 'Account'}]}
                     onSelect={v => setFormData({...formData, accountType: v})} 
                   />
                   <SegmentedControl 
@@ -542,16 +627,6 @@ export default function GCModifyScreen({ navigation }) {
                     options={[{id: 'consignor', label: 'Consignor'}, {id: 'consignee', label: 'Consignee'}]}
                     onSelect={v => setFormData({...formData, taxPayableBy: v})} 
                   />
-
-                  {formData.accountType === 'paid' && (
-                    <TouchableOpacity 
-                      style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 15, backgroundColor: '#f0fdf4', padding: 12, borderRadius: 10, borderWidth: 1, borderColor: '#bbf7d0' }}
-                      onPress={() => setFormData({...formData, cashReceived: !formData.cashReceived})}
-                    >
-                      <Ionicons name={formData.cashReceived ? "checkbox" : "square-outline"} size={24} color="#16a34a" />
-                      <Text style={{ marginLeft: 10, fontSize: 16, fontWeight: '600', color: '#166534' }}>Cash Collected?</Text>
-                    </TouchableOpacity>
-                  )}
                 </View>
               )}
             </View>
@@ -668,17 +743,23 @@ export default function GCModifyScreen({ navigation }) {
                   <View style={styles.row}>
                     <View style={{ flex: 1, marginRight: 10 }}>
                       <Text style={styles.label}>Handling (₹)</Text>
-                      <TextInput style={styles.input} keyboardType="numeric" value={formData.handling} onChangeText={t => setFormData({...formData, handling: t})} />
+                      <TextInput style={[styles.input, { backgroundColor: '#f1f5f9', color: '#64748b' }]} editable={false} value={formData.handling} />
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.label}>Door Delivery (₹)</Text>
-                      <TextInput style={styles.input} keyboardType="numeric" value={formData.dd} onChangeText={t => setFormData({...formData, dd: t})} />
+                      <TextInput style={[styles.input, { backgroundColor: '#f1f5f9', color: '#64748b' }]} editable={false} value={formData.dd} />
                     </View>
                   </View>
                   <View style={styles.row}>
                     <View style={{ flex: 1, marginRight: 10 }}>
                       <Text style={styles.label}>Stationary (₹)</Text>
-                      <TextInput style={styles.input} keyboardType="numeric" value={formData.stationary} onChangeText={t => setFormData({...formData, stationary: t})} />
+                      <TextInput
+                        style={[styles.input, !isAdminOrSuperAdmin && { backgroundColor: '#f1f5f9', color: '#64748b' }]}
+                        keyboardType="numeric"
+                        editable={isAdminOrSuperAdmin}
+                        value={formData.stationary}
+                        onChangeText={t => setFormData({...formData, stationary: t})}
+                      />
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.label}>GST %</Text>
@@ -704,6 +785,10 @@ export default function GCModifyScreen({ navigation }) {
               {activeSection === 'info' && (
                 <View style={styles.accordionBody}>
                   <View style={styles.inputGroup}>
+                    <Text style={styles.label}>Article Description</Text>
+                    <TextInput style={styles.input} placeholder="e.g. Hardware Boxes" value={formData.articleDesc} onChangeText={t => setFormData({...formData, articleDesc: t})} />
+                  </View>
+                  <View style={styles.inputGroup}>
                     <Text style={styles.label}>E-Way Bill No</Text>
                     <TextInput style={styles.input} value={formData.eWayBillNo} onChangeText={t => setFormData({...formData, eWayBillNo: t})} />
                   </View>
@@ -714,7 +799,13 @@ export default function GCModifyScreen({ navigation }) {
                     </View>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.label}>Invoice Value (₹)</Text>
-                      <TextInput style={styles.input} keyboardType="numeric" value={formData.declared} onChangeText={t => setFormData({...formData, declared: t})} />
+                      <TextInput
+                        style={[styles.input, !isAdminOrSuperAdmin && { backgroundColor: '#f1f5f9', color: '#64748b' }]}
+                        keyboardType="numeric"
+                        editable={isAdminOrSuperAdmin}
+                        value={formData.declared}
+                        onChangeText={t => setFormData({...formData, declared: t})}
+                      />
                     </View>
                   </View>
                   <View style={styles.inputGroup}>
@@ -782,7 +873,7 @@ const styles = StyleSheet.create({
   addBtn: { backgroundColor: '#e0e7ff', flexDirection: 'row', padding: 12, borderRadius: 10, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#818cf8', borderStyle: 'dashed' },
   addBtnText: { color: '#4f46e5', fontWeight: 'bold', fontSize: 15 },
   
-  footer: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: '#ffffff', borderTopWidth: 1, borderTopColor: '#e2e8f0', padding: 20, paddingBottom: Platform.OS === 'ios' ? 30 : 20, shadowColor: '#000', shadowOffset: { width: 0, height: -4 }, shadowOpacity: 0.05, shadowRadius: 10, elevation: 10 },
+  footer: { backgroundColor: '#ffffff', borderTopWidth: 1, borderTopColor: '#e2e8f0', padding: 20, paddingBottom: Platform.OS === 'ios' ? 30 : 20, shadowColor: '#000', shadowOffset: { width: 0, height: -4 }, shadowOpacity: 0.05, shadowRadius: 10, elevation: 10 },
   saveBtn: { backgroundColor: '#4f46e5', borderRadius: 12, paddingVertical: 15, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   saveBtnText: { color: '#ffffff', fontSize: 16, fontWeight: 'bold' },
   

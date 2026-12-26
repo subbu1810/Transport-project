@@ -104,8 +104,9 @@ export default function CashBookEntryScreen({ navigation }) {
     if (entry) {
       setCurrentEntry({
         ...entry,
-        transaction_date: entry.transaction_date,
-        transaction_type: entry.transaction_type,
+        branch_id: (entry.branch_id ?? '').toString(),
+        transaction_date: entry.transaction_date || today,
+        transaction_type: entry.transaction_type || 'CREDIT',
       });
       setIsEditing(true);
     } else {
@@ -116,7 +117,7 @@ export default function CashBookEntryScreen({ navigation }) {
         transaction_type: 'CREDIT',
         account_head_id: '',
         amount: '',
-        branch_id: user?.branch_id || '',
+        branch_id: (user?.branch_id ?? '').toString(),
         paid_to_receive_from: '',
         mode_of_pay: 'Cash',
         dd_cheque_no: '',
@@ -400,7 +401,7 @@ export default function CashBookEntryScreen({ navigation }) {
                     style={styles.input}
                     placeholder="0.00"
                     keyboardType="numeric"
-                    value={currentEntry.amount.toString()}
+                    value={(currentEntry.amount ?? '').toString()}
                     onChangeText={(val) => setCurrentEntry({...currentEntry, amount: val})}
                   />
                 </View>

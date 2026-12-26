@@ -13,6 +13,14 @@ import { applyBranchOverrides } from '../utils/branchOverrides';
 
 function ConsignorHistoryReport() {
   const currentUser = JSON.parse(localStorage.getItem('user'))
+
+  const getTodayLocal = () => {
+    const d = new Date()
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  }
+
+  const [pdfGeneratedDate, setPdfGeneratedDate] = useState(getTodayLocal)
+  const [showPdfOptionsModal, setShowPdfOptionsModal] = useState(false)
   
   const [filters, setFilters] = useState({
     fromDate: new Date(new Date().setDate(new Date().getDate() - 90)).toISOString().split('T')[0],
@@ -131,7 +139,7 @@ function ConsignorHistoryReport() {
           const settings = sData.data;
           setCompanyDetails(applyBranchOverrides(user, {
             ...initialCompany,
-            company_name: user.transport_name || settings.company_name || user.branch?.branch_name || 'Transport Logistics',
+            company_name: user.transport_name || settings.transport_name || settings.company_name || user.branch?.branch_name || 'Transport Logistics',
             address: user.transport_address || settings.address || user.branch?.branch_address || '',
             phone: user.transport_phone || settings.phone || user.branch?.branch_phone || '',
             mobile: user.transport_mobile || settings.mobile || '',
@@ -231,6 +239,21 @@ function ConsignorHistoryReport() {
     }
   };
 
+  const formatDate = (dateStr) => {
+    if (!dateStr) return ''
+    const clean = String(dateStr).split('T')[0].split(' ')[0]
+    const parts = clean.split('-')
+    if (parts.length === 3 && parts[0].length === 4) {
+      return `${parts[2]}-${parts[1]}-${parts[0]}`
+    }
+    const d = new Date(dateStr)
+    if (isNaN(d.getTime())) return String(dateStr)
+    const dd = String(d.getDate()).padStart(2, '0')
+    const mm = String(d.getMonth() + 1).padStart(2, '0')
+    const yyyy = d.getFullYear()
+    return `${dd}-${mm}-${yyyy}`
+  }
+
   const requestSort = (key) => {
     let direction = 'asc';
     if (sortConfig.key === key && sortConfig.direction === 'asc') {
@@ -254,7 +277,7 @@ function ConsignorHistoryReport() {
       }
       
       // Column Filters
-      if (columnFilters.date && !String(wb.bill_date || '').includes(columnFilters.date)) return false;
+      if (columnFilters.date && !formatDate(wb.bill_date).toLowerCase().includes(columnFilters.date.toLowerCase())) return false;
       if (columnFilters.gc_number && !String(wb.gc_number || '').toLowerCase().includes(columnFilters.gc_number.toLowerCase())) return false;
       if (columnFilters.invoice_no && !String(wb.invoice_no || '').toLowerCase().includes(columnFilters.invoice_no.toLowerCase())) return false;
       if (columnFilters.consignee && !String(wb.consignee?.name || '').toLowerCase().includes(columnFilters.consignee.toLowerCase())) return false;
@@ -341,7 +364,7 @@ function ConsignorHistoryReport() {
 
       return [
         i + 1,
-        wb.bill_date || '',
+        formatDate(wb.bill_date),
         wb.gc_number || '',
         wb.invoice_no || '',
         `"${(wb.consignee?.name || 'N/A').replace(/"/g, '""')}"`,
@@ -391,7 +414,7 @@ function ConsignorHistoryReport() {
     link.click()
   }
 
-  const exportToPDF = () => {
+  const exportToPDF = (customGeneratedDate = pdfGeneratedDate) => {
     if (sortedWaybills.length === 0) return;
 
     const doc = new jsPDF('l', 'pt', 'a4');
@@ -406,21 +429,28 @@ function ConsignorHistoryReport() {
                          || branches[0]
                          || {};
     const branchName = reportingBranch.branch_name || 'All Branches';
+    const transportName = (companyDetails?.company_name || currentUser?.transport_name || 'Transport Logistics').toUpperCase();
 
     const pageWidth = doc.internal.pageSize.getWidth();
     const trunc = (str, n) => str && str.length > n ? str.substring(0, n - 1) + String.fromCharCode(0x2026) : (str || '');
 
     // ── Header ──────────────────────────────────────────────────────────
-    // Title — centred, large & bold
-    doc.setFontSize(16);
+    // Transport Name — centred, large & bold
+    doc.setFontSize(15);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(0, 0, 0);
-    doc.text('CONSIGNOR HISTORY REPORT', pageWidth / 2, 26, { align: 'center' });
+    doc.text(transportName, pageWidth / 2, 22, { align: 'center' });
+
+    // Report Title — centred, bold
+    doc.setFontSize(12);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(30, 30, 30);
+    doc.text('CONSIGNOR HISTORY REPORT', pageWidth / 2, 37, { align: 'center' });
 
     // Thin line below title
     doc.setDrawColor(180, 180, 180);
     doc.setLineWidth(0.6);
-    doc.line(25, 31, pageWidth - 25, 31);
+    doc.line(25, 43, pageWidth - 25, 43);
 
     // ── Line 1: Consignor name | address | phone ──────────────────────
     const consignorLine = [
@@ -432,20 +462,21 @@ function ConsignorHistoryReport() {
     doc.setFontSize(10);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(20, 20, 20);
-    doc.text(consignorLine, pageWidth / 2, 42, { align: 'center' });
+    doc.text(consignorLine, pageWidth / 2, 54, { align: 'center' });
 
     // ── Line 2: Branch | Period | Generated ──────────────────────────
-    const infoLine = `Branch: ${branchName}   |   Period: ${filters.fromDate}  to  ${filters.toDate}   |   Generated: ${new Date().toLocaleString()}`;
+    const generatedDateText = formatDate(customGeneratedDate || getTodayLocal());
+    const infoLine = `Branch: ${branchName}   |   Period: ${formatDate(filters.fromDate)}  to  ${formatDate(filters.toDate)}   |   Generated: ${generatedDateText}`;
 
     doc.setFontSize(9);
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(30, 30, 30);
-    doc.text(infoLine, pageWidth / 2, 53, { align: 'center' });
+    doc.text(infoLine, pageWidth / 2, 65, { align: 'center' });
 
     // Divider line below header
     doc.setDrawColor(180, 180, 180);
     doc.setLineWidth(0.6);
-    doc.line(25, 60, pageWidth - 25, 60);
+    doc.line(25, 72, pageWidth - 25, 72);
 
 
 
@@ -463,7 +494,7 @@ function ConsignorHistoryReport() {
     // Column widths sum: 20+52+44+34+130+66+20+28+46+26+30+30+26+50+32 = 634 → fits fine
     const tableData = sortedWaybills.map((wb, i) => [
       i + 1,
-      wb.bill_date || '',
+      formatDate(wb.bill_date),
       wb.gc_number || '',
       wb.invoice_no || '',
       trunc(wb.consignee?.name || 'N/A', 30),      // max 30 chars
@@ -488,7 +519,7 @@ function ConsignorHistoryReport() {
     ];
 
     autoTable(doc, {
-      startY: 65,
+      startY: 77,
       head: [['#', 'BILL DATE', 'GC NO', 'INV NO', 'CONSIGNEE', 'DESTINATION', 'ART', 'WT', 'RATE', 'FREIGHT', 'DD', 'HANDL.', 'ST.CH.', 'GST', 'TOTAL', 'TYPE']],
       body: [...tableData, totalsRow],
       theme: 'grid',
@@ -609,7 +640,7 @@ function ConsignorHistoryReport() {
               <Download size={14} /> Export CSV
             </button>
             <button
-              onClick={exportToPDF}
+              onClick={() => setShowPdfOptionsModal(true)}
               disabled={data.waybills.length === 0}
               className="px-3 py-1.5 bg-red-50 text-red-700 rounded-lg text-[10px] font-black uppercase tracking-widest flex items-center gap-2 hover:bg-red-100 transition-all border border-red-100 disabled:opacity-50"
             >
@@ -966,7 +997,7 @@ function ConsignorHistoryReport() {
                 </tr>
               ) : sortedWaybills.map((wb, idx) => (
                 <tr key={idx} className="hover:bg-gray-50/50 transition-colors group border-b border-gray-50">
-                  <td className="px-3 py-2 text-gray-500 font-mono tracking-tight whitespace-nowrap">{wb.bill_date}</td>
+                  <td className="px-3 py-2 text-gray-500 font-mono tracking-tight whitespace-nowrap">{formatDate(wb.bill_date)}</td>
                   <td className="px-3 py-2 whitespace-nowrap">
                     <button
                       onClick={() => handleOpenPrintModal(wb, 'full')}
@@ -1029,6 +1060,84 @@ function ConsignorHistoryReport() {
         </div>
       </div>
       </div>
+
+      {/* PDF Generated Date Modal */}
+      {showPdfOptionsModal && (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm no-print">
+          <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden animate-in fade-in zoom-in duration-150">
+            <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50/70">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 bg-red-100 text-red-600 rounded-lg">
+                  <FileText size={16} />
+                </div>
+                <div>
+                  <h3 className="text-xs font-black text-gray-800 uppercase tracking-wider">Download PDF</h3>
+                  <p className="text-[10px] text-gray-400 font-bold">Set report generated date</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setShowPdfOptionsModal(false)}
+                className="p-1 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100 transition-colors"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-[10px] font-black text-gray-500 uppercase tracking-widest">Generated Date</label>
+                  <button
+                    type="button"
+                    onClick={() => setPdfGeneratedDate(getTodayLocal())}
+                    className="text-[10px] font-black text-blue-600 hover:text-blue-700 uppercase tracking-wider"
+                  >
+                    Reset Today
+                  </button>
+                </div>
+                <div className="relative">
+                  <Calendar className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" size={14} />
+                  <input
+                    type="date"
+                    value={pdfGeneratedDate}
+                    onChange={(e) => setPdfGeneratedDate(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        setShowPdfOptionsModal(false);
+                        exportToPDF(pdfGeneratedDate);
+                      }
+                    }}
+                    className="w-full pl-9 pr-3 py-2 bg-gray-50 border-2 border-gray-200 rounded-xl focus:border-red-500 focus:bg-white text-xs font-black text-gray-800 outline-none transition-all"
+                  />
+                </div>
+                <p className="text-[10px] text-gray-400 font-bold">
+                  Shown on PDF as: <span className="text-gray-700">{formatDate(pdfGeneratedDate || getTodayLocal())}</span>
+                </p>
+              </div>
+
+              <div className="flex gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowPdfOptionsModal(false)}
+                  className="flex-1 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-[11px] font-black uppercase tracking-wider transition-all"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPdfOptionsModal(false);
+                    exportToPDF(pdfGeneratedDate);
+                  }}
+                  className="flex-1 py-2.5 bg-red-600 hover:bg-red-700 text-white rounded-xl text-[11px] font-black uppercase tracking-wider flex items-center justify-center gap-1.5 shadow-sm transition-all"
+                >
+                  <FileText size={14} /> Generate PDF
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Pre-load Barcode Font */}
       <div style={{ fontFamily: "'Libre Barcode 128'", position: 'absolute', visibility: 'hidden', height: 0 }}>

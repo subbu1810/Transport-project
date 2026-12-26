@@ -5,12 +5,14 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Picker } from '@react-native-picker/picker';
 import api from '../services/api';
 import { getErrorMessage } from '../utils/errorHandler';
 
 export default function TripSheetEntryScreen({ navigation }) {
+  const insets = useSafeAreaInsets();
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -122,7 +124,7 @@ export default function TripSheetEntryScreen({ navigation }) {
 
   const renderScannerModal = () => (
     <Modal visible={isScannerOpen} animationType="slide" transparent={false}>
-      <SafeAreaView style={{ flex: 1, backgroundColor: '#000' }}>
+      <SafeAreaView style={{ flex: 1, backgroundColor: '#000', paddingTop: insets.top, paddingBottom: insets.bottom }}>
         <View style={styles.scannerHeader}>
           <TouchableOpacity onPress={() => setIsScannerOpen(false)} style={styles.closeBtn}>
             <Ionicons name="close" size={28} color="#fff" />
@@ -163,8 +165,9 @@ export default function TripSheetEntryScreen({ navigation }) {
       Alert.alert('Validation', 'Please select at least one GC to attach to the trip.');
       return;
     }
-    if (!user?.branch_id) {
-      Alert.alert('Error', 'Your branch ID is missing.');
+    const dispatchBranchId = formData.dispatch_branch_id || user?.branch_id;
+    if (!dispatchBranchId) {
+      Alert.alert('Error', 'Dispatch branch ID is missing.');
       return;
     }
 
@@ -181,7 +184,7 @@ export default function TripSheetEntryScreen({ navigation }) {
         trip_remarks: formData.remarks,
         advance_amount: formData.advance_amount,
         gc_ids: selectedWaybills,
-        dispatch_branch_id: formData.dispatch_branch_id || user.branch_id,
+        dispatch_branch_id: dispatchBranchId,
         trip_type: 'INTERSTATE',
         owner_name: selectedVehicle?.owner_name || '',
         rate_per_km: selectedVehicle?.rate_per_km || '',
