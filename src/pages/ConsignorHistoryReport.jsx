@@ -36,6 +36,7 @@ function ConsignorHistoryReport() {
   const [error, setError] = useState('')
   const [consignors, setConsignors] = useState([])
   const [branches, setBranches] = useState([])
+  const [bankAccounts, setBankAccounts] = useState([])
   const [companyDetails, setCompanyDetails] = useState(null)
   const [selectedWaybillForPrint, setSelectedWaybillForPrint] = useState(null)
   const [showPrintModal, setShowPrintModal] = useState(false)
@@ -86,10 +87,11 @@ function ConsignorHistoryReport() {
       });
       setCompanyDetails(initialCompany);
 
-      const [cRes, bRes, sRes] = await Promise.allSettled([
+      const [cRes, bRes, sRes, baRes] = await Promise.allSettled([
         fetch(`${API_BASE_URL}/consignors`),
         fetch(`${API_BASE_URL}/branches`),
-        fetch(`${API_BASE_URL}/settings/all`)
+        fetch(`${API_BASE_URL}/settings/all`),
+        fetch(`${API_BASE_URL}/bank-accounts?active_only=1`)
       ]);
 
       if (cRes.status === 'fulfilled') {
@@ -152,10 +154,29 @@ function ConsignorHistoryReport() {
           }));
         }
       }
+
+      if (baRes.status === 'fulfilled') {
+        const baData = await baRes.value.json();
+        if (baData.success && Array.isArray(baData.data)) {
+          setBankAccounts(baData.data);
+        }
+      }
     } catch (err) {
       console.error('Error fetching initial data:', err);
     }
   }
+
+  const refreshBankAccounts = async () => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/bank-accounts?active_only=1`);
+      const data = await res.json();
+      if (data.success && Array.isArray(data.data)) {
+        setBankAccounts(data.data);
+      }
+    } catch (err) {
+      console.error('Error refreshing bank accounts:', err);
+    }
+  };
 
   const handleOpenPrintModal = (wb, mode = 'full') => {
     setSelectedWaybillForPrint(wb);
@@ -574,13 +595,62 @@ function ConsignorHistoryReport() {
       margin: { left: 25, right: 25 },
     });
 
-    // ── Signature & Seal Section — right-aligned, right after content ────
+    // ── Bottom Section: Bank Account Details (left) & Signature & Seal (right) ──
     const lastPage = doc.internal.getNumberOfPages();
     doc.setPage(lastPage);
 
     const pageHeight = doc.internal.pageSize.getHeight();
     const tableEndY  = doc.lastAutoTable.finalY;   // exact Y where table ended
-    const sigY       = tableEndY + 10;             // 10 pt gap below table
+    const activeBank = bankAccounts.find(b => b.is_default) || bankAccounts[0] || null;
+    const footerNeededH = activeBank ? (activeBank.note ? 64 : 54) : 48;
+
+    let footerY = tableEndY + 10;
+    if (footerY + footerNeededH > pageHeight - 15) {
+      doc.addPage();
+      footerY = 25;
+    }
+
+    if (activeBank) {
+      const bankBoxW = 390;
+      const bankBoxH = activeBank.note ? 56 : 46;
+      const bankX = 25;
+
+      doc.setFillColor(249, 250, 251);
+      doc.setDrawColor(160, 160, 160);
+      doc.setLineWidth(0.35);
+      doc.rect(bankX, footerY, bankBoxW, bankBoxH, 'FD');
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.5);
+      doc.setTextColor(20, 20, 20);
+      doc.text('BANK ACCOUNT DETAILS', bankX + 8, footerY + 10);
+
+      doc.setDrawColor(210, 210, 210);
+      doc.setLineWidth(0.3);
+      doc.line(bankX + 8, footerY + 13, bankX + bankBoxW - 8, footerY + 13);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.5);
+      doc.setTextColor(30, 30, 30);
+      doc.text(`Holder Name: ${trunc((activeBank.holder_name || '').toUpperCase(), 45)}`, bankX + 8, footerY + 22);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(40, 40, 40);
+      doc.text(`Bank Name: ${trunc((activeBank.bank_name || '').toUpperCase(), 45)}`, bankX + 8, footerY + 31);
+      doc.text(
+        `Account No: ${activeBank.account_number || ''}   |   IFSC Code: ${(activeBank.ifsc_code || '').toUpperCase()}`,
+        bankX + 8,
+        footerY + 40
+      );
+
+      if (activeBank.note) {
+        doc.setFontSize(7);
+        doc.setTextColor(80, 80, 80);
+        doc.text(`Note: ${trunc(activeBank.note, 85)}`, bankX + 8, footerY + 49);
+      }
+    }
+
+    const sigY       = footerY;                    // aligned with top of footer section
     const sigBoxW    = 160;                        // single box width
     const sigBoxH    = 36;                         // box height
     const sigX       = pageWidth - 25 - sigBoxW;  // right-aligned (right margin = 25)
@@ -640,7 +710,10 @@ function ConsignorHistoryReport() {
               <Download size={14} /> Export CSV
             </button>
             <button
-              onClick={() => setShowPdfOptionsModal(true)}
+              onClick={() => {
+                refreshBankAccounts();
+                setShowPdfOptionsModal(true);
+              }}
               disabled={data.waybills.length === 0}
               className="px-3 py-1.5 bg-red-50 text-red-700 rounded-lg text-[10px] font-black uppercase tracking-widest flex items-center gap-2 hover:bg-red-100 transition-all border border-red-100 disabled:opacity-50"
             >
