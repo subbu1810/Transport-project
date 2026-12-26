@@ -22,6 +22,7 @@ use App\Http\Controllers\Api\WaybillController;
 use App\Http\Controllers\Api\AdminController;
 use App\Http\Controllers\Api\ConsignorReceiptController;
 use App\Http\Controllers\Api\SettingsController;
+use App\Http\Controllers\Api\BankAccountController;
 use App\Http\Controllers\Api\AccountHeadController;
 use App\Http\Controllers\Api\CashBookEntryController;
 use App\Http\Controllers\Api\DayBookClosingController;
@@ -194,6 +195,10 @@ Route::prefix('v1')->group(function () {
     Route::post('settings/upi-details', [SettingsController::class , 'updateUPIDetails']);
     Route::post('settings/upi-qr', [SettingsController::class , 'updateQR']);
     Route::delete('settings/upi-qr', [SettingsController::class , 'deleteQR']);
+
+    // Bank Account Details routes
+    Route::post('bank-accounts/{id}/set-default', [BankAccountController::class, 'setDefault']);
+    Route::apiResource('bank-accounts', BankAccountController::class);
     
     // Backup routes
     Route::get('settings/backup/status', [BackupController::class, 'status']);

@@ -266,6 +266,7 @@ class ScreenAssignmentController extends Controller
                     ['path' => '/app-workflow', 'name' => 'Application Flow'],
                     ['path' => '/change-password', 'name' => 'Change Password'],
                     ['path' => '/gc-format-print', 'name' => 'GC Format Print/Download'],
+                    ['path' => '/bank-account-details', 'name' => 'Bank Account Details'],
                 ]
             ],
             [

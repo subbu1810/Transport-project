@@ -29,7 +29,8 @@ import {
   Headphones,
   Database,
   QrCode,
-  MessageSquare
+  MessageSquare,
+  Landmark
 } from 'lucide-react'
 
 import { API_BASE_URL } from '../config/api'
@@ -237,6 +238,7 @@ function Sidebar({ isOpen, onToggle }) {
         { label: 'Application Flow', path: '/app-workflow', icon: GitBranch },
         { label: 'Change Password', path: '/change-password', icon: Settings },
         { label: 'GC Format Print/Download', path: '/gc-format-print', icon: Printer },
+        { label: 'Bank Account Details', path: '/bank-account-details', icon: Landmark },
         { label: 'Backup Options', path: '/backup-options', icon: Database },
         { label: 'Mobile App QR Setup', path: '/mobile-app-qr', icon: QrCode },
       ]

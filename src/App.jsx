@@ -1,5 +1,13 @@
 import React, { useState, useEffect } from 'react'
-import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, HashRouter, Routes, Route, Navigate } from 'react-router-dom'
+
+// Seamless dual support: HashRouter for desktop .exe, BrowserRouter for standard web browser
+const isElectronEnv = typeof window !== 'undefined' && (
+  window.navigator?.userAgent?.includes('Electron') || 
+  window.location?.protocol === 'file:' ||
+  window.electronAPI?.isElectron
+);
+const Router = isElectronEnv ? HashRouter : BrowserRouter;
 import { AlertTriangle } from 'lucide-react'
 import Sidebar from './components/Sidebar'
 import Header from './components/Header'
@@ -34,6 +42,7 @@ import MobileAppQR from './pages/MobileAppQR'
 import ForceBackupOverlay from './components/ForceBackupOverlay'
 import Communication from './pages/Communication'
 import WhatsAppIntegration from './pages/WhatsAppIntegration'
+import BankAccountDetails from './pages/BankAccountDetails'
 import { API_BASE_URL } from './config/api'
 
 function App() {
@@ -220,6 +229,7 @@ function App() {
                     <Route path="/route-trip-entry" element={<RouteTripSheetEntry />} />
                     <Route path="/maintenance-billing" element={<MaintenanceBilling />} />
                     <Route path="/backup-options" element={<BackupOptions />} />
+                    <Route path="/bank-account-details" element={<BankAccountDetails />} />
                     <Route path="/mobile-app-qr" element={<MobileAppQR />} />
                     <Route path="/communication" element={<Communication />} />
                     <Route path="/whatsapp-integration" element={<WhatsAppIntegration />} />
