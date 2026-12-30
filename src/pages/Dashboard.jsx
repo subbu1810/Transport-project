@@ -6,13 +6,20 @@ import {
 } from 'recharts'
 import { useTabs } from '../contexts/TabContext'
 import { API_BASE_URL } from '../config/api'
+import NewYearOfferBanner from '../components/NewYearOfferBanner'
 
 function Dashboard() {
   const [data, setData] = useState({ stats: [], recent_trips: [], incoming_alerts: [], top_consignors: [] })
   const [chartData, setChartData] = useState({ profitLoss: [], bookingDispatch: [] })
   const [loading, setLoading] = useState(true)
+  const [showBanner, setShowBanner] = useState(() => sessionStorage.getItem('new_year_banner_dismissed') !== '1')
   const { addTab } = useTabs()
   const currentUser = JSON.parse(localStorage.getItem('user'))
+
+  const handleDismissBanner = () => {
+    sessionStorage.setItem('new_year_banner_dismissed', '1')
+    setShowBanner(false)
+  }
 
   const iconMap = {
     'Truck': Truck,
@@ -82,7 +89,10 @@ function Dashboard() {
 
   if (currentUser?.role === 'consignor') {
     return (
-      <div className="flex flex-col items-center justify-center min-h-screen bg-white bg-[url('https://www.transparenttextures.com/patterns/cubes.png')]">
+      <div className="flex flex-col items-center justify-center min-h-screen bg-white bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] p-4 gap-6">
+        <div className="w-full max-w-4xl">
+          <NewYearOfferBanner variant="banner" isOpen={showBanner} onClose={handleDismissBanner} />
+        </div>
         <div className="bg-white p-12 rounded-3xl shadow-xl shadow-indigo-100/50 border border-indigo-50 text-center animate-in slide-in-from-bottom-5 duration-700 max-w-lg w-full mx-4">
             <div className="inline-flex p-4 bg-indigo-50 text-indigo-600 rounded-2xl mb-6 shadow-inner">
                 <Users size={48} />
@@ -117,6 +127,7 @@ function Dashboard() {
 
   return (
     <div className="p-4 space-y-4 bg-gray-50/50 min-h-screen">
+      <NewYearOfferBanner variant="banner" isOpen={showBanner} onClose={handleDismissBanner} />
       {/* Header */}
       <div className="flex justify-between items-center bg-white p-6 rounded-3xl border border-gray-100 shadow-sm">
         <div className="flex items-center gap-4">

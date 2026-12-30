@@ -43,6 +43,7 @@ import ForceBackupOverlay from './components/ForceBackupOverlay'
 import Communication from './pages/Communication'
 import WhatsAppIntegration from './pages/WhatsAppIntegration'
 import BankAccountDetails from './pages/BankAccountDetails'
+import NewYearOfferBanner, { SHOW_NEW_YEAR_OFFER } from './components/NewYearOfferBanner'
 import { API_BASE_URL } from './config/api'
 
 function App() {
@@ -52,6 +53,7 @@ function App() {
   const [isLocked, setIsLocked] = useState(false)
   const [isBackupLocked, setIsBackupLocked] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [showNewYearModal, setShowNewYearModal] = useState(false)
 
   const checkBackupStatus = async (user) => {
     if (!user) {
@@ -142,13 +144,19 @@ function App() {
 
   const handleLogout = () => {
     localStorage.removeItem('user')
+    sessionStorage.removeItem('new_year_banner_dismissed')
     setIsAuthenticated(false)
     setIsLocked(false)
     setIsBackupLocked(false)
+    setShowNewYearModal(false)
   }
 
   const handleLoginSuccess = () => {
+    sessionStorage.removeItem('new_year_banner_dismissed')
     setIsAuthenticated(true)
+    if (SHOW_NEW_YEAR_OFFER) {
+      setShowNewYearModal(true)
+    }
     const userStr = localStorage.getItem('user');
     if (userStr) {
         const user = JSON.parse(userStr);
@@ -210,6 +218,11 @@ function App() {
         </Routes>
       ) : (
         <TabProvider>
+          <NewYearOfferBanner
+            variant="modal"
+            isOpen={showNewYearModal}
+            onClose={() => setShowNewYearModal(false)}
+          />
           <div className="flex h-screen bg-gray-100 print:block print:h-auto">
             <Sidebar isOpen={sidebarOpen} onToggle={() => setSidebarOpen(!sidebarOpen)} />
             <div className="flex-1 flex flex-col overflow-hidden print:block print:overflow-visible">
