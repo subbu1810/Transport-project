@@ -180,6 +180,7 @@ class MaintenanceController extends Controller
 
         $branches = \App\Models\Branch::where('is_active', 1)->get();
         $generatedCount = 0;
+        $skippedCount = 0;
         $bills = [];
 
         foreach ($transports as $transport) {
@@ -187,6 +188,17 @@ class MaintenanceController extends Controller
             if ($rate <= 0) continue;
 
             foreach ($branches as $branch) {
+                $existingBill = MaintenanceBill::where('transport_id', $transport->id)
+                    ->where('branch_id', $branch->id)
+                    ->where('bill_month', $month)
+                    ->where('bill_year', $year)
+                    ->first();
+
+                if ($existingBill) {
+                    $skippedCount++;
+                    continue;
+                }
+
                 // Count GCs originated from this specific branch for the specified month/year
                 $gcCount = Waybill::whereMonth('created_at', $month)
                     ->whereYear('created_at', $year)
@@ -196,20 +208,16 @@ class MaintenanceController extends Controller
                 if ($gcCount > 0) {
                     $totalAmount = $gcCount * $rate;
 
-                    $bill = MaintenanceBill::updateOrCreate(
-                        [
-                            'transport_id' => $transport->id,
-                            'branch_id'    => $branch->id,
-                            'bill_month'   => $month,
-                            'bill_year'    => $year,
-                        ],
-                        [
-                            'gc_count'     => $gcCount,
-                            'rate'         => $rate,
-                            'total_amount' => $totalAmount,
-                            'status'       => 'Pending'
-                        ]
-                    );
+                    $bill = MaintenanceBill::create([
+                        'transport_id' => $transport->id,
+                        'branch_id'    => $branch->id,
+                        'bill_month'   => $month,
+                        'bill_year'    => $year,
+                        'gc_count'     => $gcCount,
+                        'rate'         => $rate,
+                        'total_amount' => $totalAmount,
+                        'status'       => 'Pending',
+                    ]);
 
                     $generatedCount++;
                     $bills[] = $bill->load(['transport', 'branch']);
@@ -217,10 +225,34 @@ class MaintenanceController extends Controller
             }
         }
 
+        if ($generatedCount === 0 && $skippedCount > 0) {
+            return response()->json([
+                'success' => false,
+                'message' => "Maintenance bills for {$month}/{$year} have already been generated (skipped {$skippedCount} existing bill(s)).",
+                'generated_count' => 0,
+                'skipped_count' => $skippedCount,
+            ], 422);
+        }
+
+        if ($generatedCount === 0) {
+            return response()->json([
+                'success' => false,
+                'message' => "No GCs found for {$month}/{$year} to generate maintenance bills.",
+                'generated_count' => 0,
+                'skipped_count' => 0,
+            ], 422);
+        }
+
+        $msg = "Successfully generated {$generatedCount} maintenance bill(s) for {$month}/{$year}.";
+        if ($skippedCount > 0) {
+            $msg .= " Skipped {$skippedCount} already existing bill(s).";
+        }
+
         return response()->json([
             'success' => true,
-            'message' => "Successfully generated {$generatedCount} maintenance bill(s) for {$month}/{$year}.",
+            'message' => $msg,
             'generated_count' => $generatedCount,
+            'skipped_count' => $skippedCount,
             'data' => $bills
         ]);
     }

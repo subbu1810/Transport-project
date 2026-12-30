@@ -48,6 +48,7 @@ class GenerateMaintenanceBills extends Command
         }
 
         $generatedCount = 0;
+        $skippedCount = 0;
 
         foreach ($transports as $transport) {
             $rate = ($customRate !== null && (float)$customRate > 0) ? (float)$customRate : (float)$transport->maintenance_rate;
@@ -59,6 +60,17 @@ class GenerateMaintenanceBills extends Command
             $branches = \App\Models\Branch::where('is_active', 1)->get();
 
             foreach ($branches as $branch) {
+                $exists = \App\Models\MaintenanceBill::where('transport_id', $transport->id)
+                    ->where('branch_id', $branch->id)
+                    ->where('bill_month', $month)
+                    ->where('bill_year', $year)
+                    ->exists();
+
+                if ($exists) {
+                    $skippedCount++;
+                    continue;
+                }
+
                 // Count GCs originated from this specific branch
                 $gcCount = \App\Models\Waybill::whereMonth('created_at', $month)
                     ->whereYear('created_at', $year)
@@ -68,26 +80,22 @@ class GenerateMaintenanceBills extends Command
                 if ($gcCount > 0) {
                     $totalAmount = $gcCount * $rate;
 
-                    \App\Models\MaintenanceBill::updateOrCreate(
-                        [
-                            'transport_id' => $transport->id,
-                            'branch_id'    => $branch->id,
-                            'bill_month'   => $month,
-                            'bill_year'    => $year,
-                        ],
-                        [
-                            'gc_count'     => $gcCount,
-                            'rate'         => $rate,
-                            'total_amount' => $totalAmount,
-                            'status'       => 'Pending'
-                        ]
-                    );
+                    \App\Models\MaintenanceBill::create([
+                        'transport_id' => $transport->id,
+                        'branch_id'    => $branch->id,
+                        'bill_month'   => $month,
+                        'bill_year'    => $year,
+                        'gc_count'     => $gcCount,
+                        'rate'         => $rate,
+                        'total_amount' => $totalAmount,
+                        'status'       => 'Pending'
+                    ]);
                     
                     $generatedCount++;
                 }
             }
         }
 
-        $this->info("Successfully generated $generatedCount bills.");
+        $this->info("Successfully generated {$generatedCount} bills (skipped {$skippedCount} already existing).");
     }
 }

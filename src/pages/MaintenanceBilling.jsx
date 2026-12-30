@@ -76,6 +76,7 @@ const MaintenanceBilling = () => {
     };
 
     const handleGenerateBills = async () => {
+        if (generating) return;
         setGenerating(true);
         setGenMessage(null);
         try {
@@ -355,6 +356,21 @@ const MaintenanceBilling = () => {
                         </div>
 
                         <div className="p-6 space-y-4">
+                            {(() => {
+                                const existingForPeriod = bills.filter(
+                                    (b) => parseInt(b.bill_month, 10) === parseInt(genMonth, 10) && parseInt(b.bill_year, 10) === parseInt(genYear, 10)
+                                );
+                                if (existingForPeriod.length === 0) return null;
+                                return (
+                                    <div className="p-3 rounded-xl text-xs font-semibold flex items-center gap-2 bg-amber-50 text-amber-800 border border-amber-200">
+                                        <AlertTriangle size={16} className="flex-shrink-0 text-amber-600" />
+                                        <span>
+                                            {existingForPeriod.length} branch bill(s) already exist for {genMonth}/{genYear}. Already generated or paid bills will be skipped.
+                                        </span>
+                                    </div>
+                                );
+                            })()}
+
                             {genMessage && (
                                 <div className={`p-3 rounded-xl text-xs font-semibold flex items-center gap-2 ${
                                     genMessage.type === 'success' ? 'bg-green-50 text-green-700 border border-green-200' : 'bg-red-50 text-red-700 border border-red-200'
@@ -369,7 +385,10 @@ const MaintenanceBilling = () => {
                                     <label className="block text-xs font-bold text-gray-700 mb-1">Billing Month</label>
                                     <select
                                         value={genMonth}
-                                        onChange={(e) => setGenMonth(e.target.value)}
+                                        onChange={(e) => {
+                                            setGenMonth(e.target.value);
+                                            setGenMessage(null);
+                                        }}
                                         className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
                                     >
                                         {[
@@ -387,7 +406,10 @@ const MaintenanceBilling = () => {
                                     <input
                                         type="number"
                                         value={genYear}
-                                        onChange={(e) => setGenYear(e.target.value)}
+                                        onChange={(e) => {
+                                            setGenYear(e.target.value);
+                                            setGenMessage(null);
+                                        }}
                                         className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
                                     />
                                 </div>
