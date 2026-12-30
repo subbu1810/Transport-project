@@ -43,6 +43,7 @@ import ForceBackupOverlay from './components/ForceBackupOverlay'
 import Communication from './pages/Communication'
 import WhatsAppIntegration from './pages/WhatsAppIntegration'
 import BankAccountDetails from './pages/BankAccountDetails'
+import AutomationDashboard from './automation/AutomationDashboard'
 import NewYearOfferBanner, { SHOW_NEW_YEAR_OFFER } from './components/NewYearOfferBanner'
 import { API_BASE_URL } from './config/api'
 
@@ -245,6 +246,7 @@ function App() {
                     <Route path="/bank-account-details" element={<BankAccountDetails />} />
                     <Route path="/mobile-app-qr" element={<MobileAppQR />} />
                     <Route path="/communication" element={<Communication />} />
+                    <Route path="/automation" element={<AutomationDashboard />} />
                     <Route path="/whatsapp-integration" element={<WhatsAppIntegration />} />
                     <Route path="/settings/whatsapp" element={<WhatsAppIntegration />} />
                     {/* Simplified route handling for tab system */}

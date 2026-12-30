@@ -102,6 +102,7 @@ import UploadPod from '../pages/UploadPod'
 import PendingPodReport from '../pages/PendingPodReport'
 import Communication from '../pages/Communication'
 import BankAccountDetails from '../pages/BankAccountDetails'
+import AutomationDashboard from '../automation/AutomationDashboard'
 
 function TabbedInterface() {
   const { tabs, activeTab, closeTab, switchTab, showLimitModal, setShowLimitModal } = useTabs()
@@ -238,7 +239,8 @@ function TabbedInterface() {
     'bank-account-details': <BankAccountDetails />,
     'mobile-app-qr': <MobileAppQR />,
     'communication': <Communication />,
-    'whatsapp': <Communication />
+    'whatsapp': <Communication />,
+    'automation': <AutomationDashboard />
   }
 
   return (

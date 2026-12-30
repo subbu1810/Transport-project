@@ -270,6 +270,12 @@ class ScreenAssignmentController extends Controller
                 ]
             ],
             [
+                'category' => 'Automation',
+                'screens' => [
+                    ['path' => '/automation', 'name' => 'Automation Hub'],
+                ]
+            ],
+            [
                 'category' => 'Support',
                 'screens' => [
                     ['path' => '/technical-support', 'name' => 'Technical Support'],

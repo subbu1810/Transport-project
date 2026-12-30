@@ -30,7 +30,8 @@ import {
   Database,
   QrCode,
   MessageSquare,
-  Landmark
+  Landmark,
+  Zap
 } from 'lucide-react'
 
 import { API_BASE_URL } from '../config/api'
@@ -249,6 +250,11 @@ function Sidebar({ isOpen, onToggle }) {
       path: '/communication'
     },
     {
+      label: 'Automation Hub',
+      icon: Zap,
+      path: '/automation'
+    },
+    {
       label: 'Technical Support',
       icon: Headphones,
       path: '/technical-support'
@@ -275,7 +281,7 @@ function Sidebar({ isOpen, onToggle }) {
             return { ...item, submenu: visibleSubmenus }
           }
 
-          if (item.path === '/technical-support') return item
+          if (item.path === '/technical-support' || allowedScreens.includes(item.path)) return item
 
           return null
         })

@@ -18,3 +18,19 @@ Schedule::command('backup:run')->weekly()->when(function () {
 
 // Auto Cleanup - Automatically prunes old backups daily so VPS disk never fills up
 Schedule::command('backup:clean')->daily();
+
+// Phase 1 Automations (Asia/Kolkata)
+Schedule::command('automation:owner-summary')
+    ->dailyAt('21:00')
+    ->timezone('Asia/Kolkata')
+    ->onOneServer();
+
+Schedule::command('automation:payment-reminders')
+    ->weeklyOn(1, '10:00')
+    ->timezone('Asia/Kolkata')
+    ->onOneServer();
+
+Schedule::command('automation:operational-alerts')
+    ->dailyAt('18:00')
+    ->timezone('Asia/Kolkata')
+    ->onOneServer();
