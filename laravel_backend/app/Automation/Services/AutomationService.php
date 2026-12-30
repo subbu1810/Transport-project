@@ -503,9 +503,29 @@ class AutomationService
             ];
         }
 
-        $integration = WhatsAppIntegration::where('status', 'connected')->first();
-        $token = $integration ? $integration->getDecryptedAccessToken() : env('WHATSAPP_TOKEN', '');
-        $phoneId = $integration ? $integration->phone_number_id : env('WHATSAPP_PHONE_NUMBER_ID', '');
+        $token = env('WHATSAPP_TOKEN', '');
+        $phoneId = env('WHATSAPP_PHONE_NUMBER_ID', '');
+
+        $integration = WhatsAppIntegration::where('status', 'connected')
+            ->where('phone_number_id', '!=', '6005920138')
+            ->first();
+
+        if ($integration) {
+            if (empty($token)) {
+                $token = $integration->getDecryptedAccessToken();
+            }
+            if (empty($phoneId) || $phoneId === '6005920138') {
+                $phoneId = $integration->phone_number_id;
+            }
+        }
+
+        // Match WaybillController / CommunicationController fallback when stale ID '6005920138' is present
+        if (empty($phoneId) || $phoneId === '6005920138') {
+            $phoneId = '1345096258694763';
+        }
+        if (empty($token)) {
+            $token = 'EAAUZAAKT3fT4BS2BqVxIcr8IaQrHXteJIgj7u1uPKmtt0hbI0yUOnwfB7J6TqPh7qpymJ2WJH15FH433taGwAx5qtqqtDKCu7niTvLMn6F6q0hCYmSR9ijwoK7ygqtmQK9imUjgXAwY22ZBVMek6AX2Cc94CynJgZCzPlczAjOAZA2IXzyzxW3UiAffVYgZDZD';
+        }
 
         $sentViaApi = false;
         $externalId = null;
