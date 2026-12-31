@@ -256,6 +256,74 @@ class MetaWhatsAppService
     }
 
     /**
+     * Send a pre-approved Meta WhatsApp template message (bypasses 24h window restriction).
+     * Note: Meta disallows newlines/tabs/4+ spaces inside template body parameter values.
+     */
+    public function sendTemplateMessage(
+        string $phoneNumberId,
+        string $accessToken,
+        string $toPhone,
+        string $templateName,
+        string $languageCode = 'en',
+        array $bodyParameters = []
+    ): array {
+        $cleanedPhone = preg_replace('/[^0-9]/', '', $toPhone);
+        if (strlen($cleanedPhone) === 10) {
+            $cleanedPhone = '91' . $cleanedPhone;
+        }
+
+        $url = "https://graph.facebook.com/{$this->apiVersion}/{$phoneNumberId}/messages";
+
+        $template = [
+            'name'     => $templateName,
+            'language' => ['code' => $languageCode],
+        ];
+
+        if (!empty($bodyParameters)) {
+            $params = [];
+            foreach ($bodyParameters as $val) {
+                $sanitized = preg_replace('/[\r\n\t]+/', ' | ', (string) $val);
+                $sanitized = preg_replace('/\s{4,}/', '   ', trim($sanitized));
+                $params[] = [
+                    'type' => 'text',
+                    'text' => mb_substr($sanitized, 0, 1024),
+                ];
+            }
+            $template['components'] = [[
+                'type'       => 'body',
+                'parameters' => $params,
+            ]];
+        }
+
+        $payload = [
+            'messaging_product' => 'whatsapp',
+            'recipient_type'    => 'individual',
+            'to'                => $cleanedPhone,
+            'type'              => 'template',
+            'template'          => $template,
+        ];
+
+        $response = $this->makeHttpRequest($url, 'POST', $payload, [
+            "Authorization: Bearer {$accessToken}",
+            'Content-Type: application/json',
+        ]);
+
+        if (!$response['success']) {
+            return [
+                'success' => false,
+                'error'   => $response['error'] ?? 'Failed to send WhatsApp template message',
+                'raw'     => $response['data'] ?? null,
+            ];
+        }
+
+        return [
+            'success'    => true,
+            'message_id' => $response['data']['messages'][0]['id'] ?? null,
+            'data'       => $response['data'],
+        ];
+    }
+
+    /**
      * Verify Meta Webhook SHA256 signature
      */
     public function verifyWebhookSignature(string $payload, ?string $signatureHeader): bool

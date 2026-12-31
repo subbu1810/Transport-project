@@ -365,7 +365,7 @@ class AutomationService
         $podCutoff = $now->copy()->subHours($podH);
 
         // Delayed Deliveries: Inwarded before delayCutoff and NOT yet Delivered/Cancelled
-        $delayed = Waybill::with(['inwardBranch', 'originBranch', 'destination', 'consignee', 'consignor'])
+        $delayedQuery = Waybill::with(['inwardBranch', 'originBranch', 'destination', 'consignee', 'consignor'])
             ->whereNotNull('inward_at')
             ->where('inward_at', '<=', $delayCutoff)
             ->where(function ($q) {
@@ -373,7 +373,11 @@ class AutomationService
             })
             ->where(function ($q) {
                 $q->whereNull('deliver_status')->orWhereRaw('UPPER(deliver_status) NOT IN (?, ?)', ['DELIVERED', 'CANCELLED']);
-            })
+            });
+
+        $totalDelayedCount = (clone $delayedQuery)->count();
+
+        $delayed = $delayedQuery
             ->orderBy('inward_at', 'asc')
             ->limit(150)
             ->get()
@@ -399,7 +403,7 @@ class AutomationService
             ->all();
 
         // Missing PODs: Delivered before podCutoff without delivery_proof
-        $missingPods = Waybill::with(['deliveredBranch', 'originBranch', 'destination', 'consignee', 'consignor'])
+        $missingPodsQuery = Waybill::with(['deliveredBranch', 'originBranch', 'destination', 'consignee', 'consignor'])
             ->where(function ($q) {
                 $q->whereNull('status')->orWhereRaw('UPPER(status) != ?', ['CANCELLED']);
             })
@@ -415,7 +419,11 @@ class AutomationService
                     ->orWhere(function ($sub) use ($podCutoff) {
                         $sub->whereNull('delivered_at')->where('updated_at', '<=', $podCutoff);
                     });
-            })
+            });
+
+        $totalMissingPodCount = (clone $missingPodsQuery)->count();
+
+        $missingPods = $missingPodsQuery
             ->orderByDesc('delivered_at')
             ->limit(150)
             ->get()
@@ -443,20 +451,20 @@ class AutomationService
         $topPods = array_slice($missingPods, 0, 8);
 
         $msg = "*{$transportName} — Operational Alerts*\n\n"
-            . "*1. Delayed Deliveries (>{$delayH}h since Inward): " . count($delayed) . "*\n";
+            . "*1. Delayed Deliveries (>{$delayH}h since Inward): {$totalDelayedCount}*\n";
         foreach ($topDelayed as $d) {
             $msg .= "• {$d['gc_number']} ({$d['branch_name']}) — {$d['hours_waiting']}h | {$d['consignee_name']}\n";
         }
-        if (count($delayed) > 8) {
-            $msg .= "...and " . (count($delayed) - 8) . " more.\n";
+        if ($totalDelayedCount > 8) {
+            $msg .= "...and " . ($totalDelayedCount - 8) . " more.\n";
         }
 
-        $msg .= "\n*2. Missing PODs (>{$podH}h after Delivery): " . count($missingPods) . "*\n";
+        $msg .= "\n*2. Missing PODs (>{$podH}h after Delivery): {$totalMissingPodCount}*\n";
         foreach ($topPods as $p) {
             $msg .= "• {$p['gc_number']} ({$p['branch_name']}) — {$p['hours_missing']}h | {$p['consignee_name']}\n";
         }
-        if (count($missingPods) > 8) {
-            $msg .= "...and " . (count($missingPods) - 8) . " more.\n";
+        if ($totalMissingPodCount > 8) {
+            $msg .= "...and " . ($totalMissingPodCount - 8) . " more.\n";
         }
 
         return [
@@ -465,8 +473,8 @@ class AutomationService
                 'missing_pod_hours'      => $podH,
             ],
             'counts' => [
-                'delayed_deliveries' => count($delayed),
-                'missing_pods'       => count($missingPods),
+                'delayed_deliveries' => $totalDelayedCount,
+                'missing_pods'       => $totalMissingPodCount,
             ],
             'delayed_deliveries' => $delayed,
             'missing_pods'       => $missingPods,
@@ -531,11 +539,33 @@ class AutomationService
         $externalId = null;
         $errorMsg = null;
         $status = 'logged';
+        $deliveryMode = 'text';
 
         if (!empty($token) && !empty($phoneId)) {
             /** @var MetaWhatsAppService $wa */
             $wa = app(MetaWhatsAppService::class);
-            $res = $wa->sendTextMessage($phoneId, $token, $cleanedPhone, $messageBody);
+            $templateEnvKey = match ($jobType) {
+                'owner_daily_summary' => 'WHATSAPP_OWNER_SUMMARY_TEMPLATE',
+                'payment_reminder'    => 'WHATSAPP_PAYMENT_REMINDER_TEMPLATE',
+                'operational_alerts'  => 'WHATSAPP_ALERT_TEMPLATE',
+                default               => 'WHATSAPP_AUTOMATION_TEMPLATE',
+            };
+            $templateName = env($templateEnvKey) ?: env('WHATSAPP_AUTOMATION_TEMPLATE', '');
+            $templateLang = env('WHATSAPP_AUTOMATION_TEMPLATE_LANG', 'en');
+
+            $res = null;
+            if (!empty($templateName)) {
+                $deliveryMode = 'template';
+                $res = $wa->sendTemplateMessage($phoneId, $token, $cleanedPhone, $templateName, $templateLang, [$messageBody]);
+                if (!$res['success']) {
+                    Log::warning("AutomationService: Template '{$templateName}' failed ({$res['error']}); falling back to text.");
+                    $deliveryMode = 'text';
+                    $res = $wa->sendTextMessage($phoneId, $token, $cleanedPhone, $messageBody);
+                }
+            } else {
+                $res = $wa->sendTextMessage($phoneId, $token, $cleanedPhone, $messageBody);
+            }
+
             if ($res['success']) {
                 $sentViaApi = true;
                 $status = 'sent';
@@ -568,15 +598,21 @@ class AutomationService
         }
 
         $this->logRun($jobType, $triggerMode, $recipientName, $cleanedPhone, $status, mb_substr($messageBody, 0, 220), [
-            'sent_via_api' => $sentViaApi,
-            'error'        => $errorMsg,
+            'sent_via_api'    => $sentViaApi,
+            'message_id'      => $externalId,
+            'phone_number_id' => $phoneId,
+            'delivery_mode'   => $deliveryMode,
+            'error'           => $errorMsg,
         ]);
 
         return [
-            'success'       => $sentViaApi,
-            'sent_via_api'  => $sentViaApi,
-            'direct_wa_url' => $directWaUrl,
-            'error'         => $errorMsg,
+            'success'         => $sentViaApi,
+            'sent_via_api'    => $sentViaApi,
+            'message_id'      => $externalId,
+            'phone_number_id' => $phoneId,
+            'delivery_mode'   => $deliveryMode,
+            'direct_wa_url'   => $directWaUrl,
+            'error'           => $errorMsg,
         ];
     }
 

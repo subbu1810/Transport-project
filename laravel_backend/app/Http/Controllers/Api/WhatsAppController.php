@@ -99,11 +99,33 @@ class WhatsAppController extends Controller
             // ── Handle Message Status Updates ─────────────────────────────────
             if (!empty($value['statuses'])) {
                 foreach ($value['statuses'] as $status) {
-                    $msgId      = $status['id']         ?? '';
-                    $statusVal  = $status['status']     ?? '';   // sent, delivered, read, failed
+                    $msgId      = $status['id']           ?? '';
+                    $statusVal  = $status['status']       ?? '';   // sent, delivered, read, failed
                     $recipient  = $status['recipient_id'] ?? '';
+                    $errors     = $status['errors']       ?? [];
 
-                    Log::info("[WhatsApp] Status update | MsgID: {$msgId} | Status: {$statusVal} | To: {$recipient}");
+                    $errorSummary = null;
+                    if (!empty($errors)) {
+                        $firstErr = $errors[0];
+                        $errCode  = $firstErr['code'] ?? '';
+                        $errTitle = $firstErr['title'] ?? ($firstErr['message'] ?? 'Unknown error');
+                        $errDetails = $firstErr['error_data']['details'] ?? '';
+                        $errorSummary = trim("#{$errCode}: {$errTitle}" . ($errDetails ? " ({$errDetails})" : ''));
+                    }
+
+                    Log::info("[WhatsApp] Status update | MsgID: {$msgId} | Status: {$statusVal} | To: {$recipient}" . ($errorSummary ? " | Error: {$errorSummary}" : ''));
+
+                    if ($msgId && \Illuminate\Support\Facades\Schema::hasTable('message_logs')) {
+                        try {
+                            $updateData = ['status' => $statusVal];
+                            if ($errorSummary) {
+                                $updateData['error_message'] = $errorSummary;
+                            }
+                            \App\Models\MessageLog::where('external_id', $msgId)->update($updateData);
+                        } catch (\Throwable $logEx) {
+                            Log::warning('[WhatsApp] Failed updating MessageLog status: ' . $logEx->getMessage());
+                        }
+                    }
                 }
             }
 
