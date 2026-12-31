@@ -26,9 +26,12 @@ class RunDailyOwnerSummaryCommand extends Command
         }
 
         $summary = $automation->getDailyOwnerSummary($this->option('date'));
+        $renderedImage = app(\App\Automation\Services\SummaryImageRenderer::class)->renderDailySummary($summary);
+        $imagePath = $renderedImage['path'] ?? null;
+        $shortCaption = $summary['short_caption'] ?? null;
 
         foreach ($phones as $phone) {
-            $res = $automation->dispatchWhatsAppMessage($phone, $summary['message'], 'Owner Summary', 'owner_summary', 'scheduled');
+            $res = $automation->dispatchWhatsAppMessage($phone, $summary['message'], 'Owner Summary', 'owner_summary', 'scheduled', null, $imagePath, $shortCaption);
             $this->info("Owner summary -> {$phone}: " . ($res['sent_via_api'] ? 'sent' : 'logged'));
         }
 

@@ -256,6 +256,101 @@ class MetaWhatsAppService
     }
 
     /**
+     * Upload a local image/document to Meta Cloud API and obtain a reusable media_id.
+     */
+    public function uploadMedia(string $phoneNumberId, string $accessToken, string $filePath, string $mimeType = 'image/png'): array
+    {
+        if (!is_file($filePath) || !is_readable($filePath)) {
+            return ['success' => false, 'error' => 'Media file not found or unreadable.'];
+        }
+
+        $url = "https://graph.facebook.com/{$this->apiVersion}/{$phoneNumberId}/media";
+
+        try {
+            $ch = curl_init();
+            curl_setopt($ch, CURLOPT_URL, $url);
+            curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+            curl_setopt($ch, CURLOPT_POST, true);
+            curl_setopt($ch, CURLOPT_TIMEOUT, 30);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
+            curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, false);
+            curl_setopt($ch, CURLOPT_HTTPHEADER, [
+                "Authorization: Bearer {$accessToken}",
+            ]);
+            curl_setopt($ch, CURLOPT_POSTFIELDS, [
+                'messaging_product' => 'whatsapp',
+                'type'              => $mimeType,
+                'file'              => new \CURLFile($filePath, $mimeType, basename($filePath)),
+            ]);
+
+            $raw = curl_exec($ch);
+            $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $curlErr = curl_error($ch);
+            curl_close($ch);
+
+            $decoded = json_decode((string) $raw, true) ?: [];
+            if ($curlErr || $httpCode < 200 || $httpCode >= 300 || empty($decoded['id'])) {
+                $errMsg = $decoded['error']['message'] ?? ($curlErr ?: "Media upload failed (HTTP {$httpCode})");
+                return ['success' => false, 'error' => $errMsg, 'raw' => $decoded];
+            }
+
+            return ['success' => true, 'media_id' => $decoded['id'], 'data' => $decoded];
+        } catch (\Throwable $e) {
+            return ['success' => false, 'error' => $e->getMessage()];
+        }
+    }
+
+    /**
+     * Send a free-form WhatsApp image message (works within active 24h customer window).
+     */
+    public function sendImageMessage(
+        string $phoneNumberId,
+        string $accessToken,
+        string $toPhone,
+        string $mediaIdOrUrl,
+        string $caption = '',
+        bool $isMediaId = true
+    ): array {
+        $cleanedPhone = preg_replace('/[^0-9]/', '', $toPhone);
+        if (strlen($cleanedPhone) === 10) {
+            $cleanedPhone = '91' . $cleanedPhone;
+        }
+
+        $url = "https://graph.facebook.com/{$this->apiVersion}/{$phoneNumberId}/messages";
+        $imageObj = $isMediaId ? ['id' => $mediaIdOrUrl] : ['link' => $mediaIdOrUrl];
+        if (!empty($caption)) {
+            $imageObj['caption'] = mb_substr($caption, 0, 1024);
+        }
+
+        $payload = [
+            'messaging_product' => 'whatsapp',
+            'recipient_type'    => 'individual',
+            'to'                => $cleanedPhone,
+            'type'              => 'image',
+            'image'             => $imageObj,
+        ];
+
+        $response = $this->makeHttpRequest($url, 'POST', $payload, [
+            "Authorization: Bearer {$accessToken}",
+            'Content-Type: application/json',
+        ]);
+
+        if (!$response['success']) {
+            return [
+                'success' => false,
+                'error'   => $response['error'] ?? 'Failed to send WhatsApp image message',
+                'raw'     => $response['data'] ?? null,
+            ];
+        }
+
+        return [
+            'success'    => true,
+            'message_id' => $response['data']['messages'][0]['id'] ?? null,
+            'data'       => $response['data'],
+        ];
+    }
+
+    /**
      * Send a pre-approved Meta WhatsApp template message (bypasses 24h window restriction).
      * Note: Meta disallows newlines/tabs/4+ spaces inside template body parameter values.
      */
@@ -265,7 +360,8 @@ class MetaWhatsAppService
         string $toPhone,
         string $templateName,
         string $languageCode = 'en',
-        array $bodyParameters = []
+        array $bodyParameters = [],
+        ?array $headerMedia = null
     ): array {
         $cleanedPhone = preg_replace('/[^0-9]/', '', $toPhone);
         if (strlen($cleanedPhone) === 10) {
@@ -279,6 +375,22 @@ class MetaWhatsAppService
             'language' => ['code' => $languageCode],
         ];
 
+        $components = [];
+        if (!empty($headerMedia) && !empty($headerMedia['type'])) {
+            $mediaType = $headerMedia['type']; // 'image' or 'document'
+            $mediaPayload = !empty($headerMedia['id'])
+                ? ['id' => $headerMedia['id']]
+                : ['link' => $headerMedia['link'] ?? ''];
+
+            $components[] = [
+                'type'       => 'header',
+                'parameters' => [[
+                    'type'     => $mediaType,
+                    $mediaType => $mediaPayload,
+                ]],
+            ];
+        }
+
         if (!empty($bodyParameters)) {
             $params = [];
             foreach ($bodyParameters as $val) {
@@ -289,10 +401,14 @@ class MetaWhatsAppService
                     'text' => mb_substr($sanitized, 0, 1024),
                 ];
             }
-            $template['components'] = [[
+            $components[] = [
                 'type'       => 'body',
                 'parameters' => $params,
-            ]];
+            ];
+        }
+
+        if (!empty($components)) {
+            $template['components'] = $components;
         }
 
         $payload = [

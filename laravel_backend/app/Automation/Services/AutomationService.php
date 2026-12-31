@@ -243,6 +243,8 @@ class AutomationService
             'totals'        => $totals,
             'branches'      => array_values($branchMap),
             'alert_counts'  => $alerts['counts'],
+            'thresholds'    => $alerts['thresholds'],
+            'short_caption' => "{$transportName} ({$displayDate}) | Total GCs: {$totals['gc_count']} | Booked: Rs." . number_format($totals['total_booked'], 2) . " | Cash Net: Rs." . number_format($totals['net_cash'], 2),
             'message'       => $message,
         ];
     }
@@ -491,7 +493,9 @@ class AutomationService
         string $recipientName,
         string $jobType,
         string $triggerMode = 'manual',
-        ?int $branchId = null
+        ?int $branchId = null,
+        ?string $imagePath = null,
+        ?string $templateCaption = null
     ): array {
         $cleanedPhone = preg_replace('/[^0-9]/', '', $phone);
         if (strlen($cleanedPhone) === 10) {
@@ -544,25 +548,74 @@ class AutomationService
         if (!empty($token) && !empty($phoneId)) {
             /** @var MetaWhatsAppService $wa */
             $wa = app(MetaWhatsAppService::class);
+
+            $imageTemplateEnvKey = match ($jobType) {
+                'owner_summary', 'owner_daily_summary' => 'WHATSAPP_OWNER_SUMMARY_IMAGE_TEMPLATE',
+                'payment_reminder'                     => 'WHATSAPP_PAYMENT_REMINDER_IMAGE_TEMPLATE',
+                'operational_alerts'                   => 'WHATSAPP_ALERT_IMAGE_TEMPLATE',
+                default                                => 'WHATSAPP_AUTOMATION_IMAGE_TEMPLATE',
+            };
+            $imageTemplateName = env($imageTemplateEnvKey) ?: env('WHATSAPP_AUTOMATION_IMAGE_TEMPLATE', '');
+
             $templateEnvKey = match ($jobType) {
-                'owner_daily_summary' => 'WHATSAPP_OWNER_SUMMARY_TEMPLATE',
-                'payment_reminder'    => 'WHATSAPP_PAYMENT_REMINDER_TEMPLATE',
-                'operational_alerts'  => 'WHATSAPP_ALERT_TEMPLATE',
-                default               => 'WHATSAPP_AUTOMATION_TEMPLATE',
+                'owner_summary', 'owner_daily_summary' => 'WHATSAPP_OWNER_SUMMARY_TEMPLATE',
+                'payment_reminder'                     => 'WHATSAPP_PAYMENT_REMINDER_TEMPLATE',
+                'operational_alerts'                   => 'WHATSAPP_ALERT_TEMPLATE',
+                default                                => 'WHATSAPP_AUTOMATION_TEMPLATE',
             };
             $templateName = env($templateEnvKey) ?: env('WHATSAPP_AUTOMATION_TEMPLATE', '');
             $templateLang = env('WHATSAPP_AUTOMATION_TEMPLATE_LANG', 'en');
 
             $res = null;
-            if (!empty($templateName)) {
+            $hasImage = !empty($imagePath) && is_file($imagePath);
+
+            // 1) Preferred: Image Header Template (real PNG table + clean caption, works 24/7)
+            if ($hasImage && !empty($imageTemplateName)) {
+                $upload = $wa->uploadMedia($phoneId, $token, $imagePath, 'image/png');
+                if ($upload['success'] && !empty($upload['media_id'])) {
+                    $deliveryMode = 'template_image';
+                    $captionText = $templateCaption ?: mb_substr($messageBody, 0, 900);
+                    $res = $wa->sendTemplateMessage(
+                        $phoneId,
+                        $token,
+                        $cleanedPhone,
+                        $imageTemplateName,
+                        $templateLang,
+                        [$captionText],
+                        ['type' => 'image', 'id' => $upload['media_id']]
+                    );
+                    if (!$res['success']) {
+                        Log::warning("AutomationService: Image template '{$imageTemplateName}' failed ({$res['error']}); trying fallback.");
+                        $res = null;
+                    }
+                } else {
+                    Log::warning("AutomationService: Media upload failed (" . ($upload['error'] ?? 'unknown') . ")");
+                }
+            }
+
+            // 2) Fallback: Text Template (if configured in .env)
+            if ($res === null && !empty($templateName)) {
                 $deliveryMode = 'template';
                 $res = $wa->sendTemplateMessage($phoneId, $token, $cleanedPhone, $templateName, $templateLang, [$messageBody]);
                 if (!$res['success']) {
-                    Log::warning("AutomationService: Template '{$templateName}' failed ({$res['error']}); falling back to text.");
-                    $deliveryMode = 'text';
-                    $res = $wa->sendTextMessage($phoneId, $token, $cleanedPhone, $messageBody);
+                    Log::warning("AutomationService: Template '{$templateName}' failed ({$res['error']}); falling back to free-form.");
+                    $res = null;
                 }
-            } else {
+            }
+
+            // 3) Fallback: Free-form Image message (inside 24h window)
+            if ($res === null && $hasImage) {
+                $upload = $wa->uploadMedia($phoneId, $token, $imagePath, 'image/png');
+                if ($upload['success'] && !empty($upload['media_id'])) {
+                    $deliveryMode = 'image';
+                    $captionText = $templateCaption ?: mb_substr($messageBody, 0, 900);
+                    $res = $wa->sendImageMessage($phoneId, $token, $cleanedPhone, $upload['media_id'], $captionText, true);
+                }
+            }
+
+            // 4) Final Fallback: Free-form Text message (inside 24h window)
+            if ($res === null) {
+                $deliveryMode = 'text';
                 $res = $wa->sendTextMessage($phoneId, $token, $cleanedPhone, $messageBody);
             }
 

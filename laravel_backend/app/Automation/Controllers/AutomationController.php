@@ -64,11 +64,15 @@ class AutomationController extends Controller
                 ], 422);
             }
 
+            $renderedImage = app(\App\Automation\Services\SummaryImageRenderer::class)->renderDailySummary($summary);
+            $imagePath = $renderedImage['path'] ?? null;
+            $shortCaption = $summary['short_caption'] ?? null;
+
             $results = [];
             foreach ($phones as $phone) {
                 $results[] = array_merge(
                     ['phone' => $phone],
-                    $this->automation->dispatchWhatsAppMessage($phone, $summary['message'], 'Owner Summary', 'owner_summary', 'manual')
+                    $this->automation->dispatchWhatsAppMessage($phone, $summary['message'], 'Owner Summary', 'owner_summary', 'manual', null, $imagePath, $shortCaption)
                 );
             }
 
@@ -76,6 +80,7 @@ class AutomationController extends Controller
             return response()->json([
                 'success'      => true,
                 'sent_via_api' => $sentCount > 0,
+                'image_url'    => $renderedImage['url'] ?? null,
                 'message'      => $sentCount > 0
                     ? "Daily Summary sent to {$sentCount} owner number(s) via WhatsApp API."
                     : 'WhatsApp Cloud API is not connected; direct WhatsApp web link(s) generated.',
