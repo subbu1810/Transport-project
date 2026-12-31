@@ -544,6 +544,8 @@ class AutomationService
         $errorMsg = null;
         $status = 'logged';
         $deliveryMode = 'text';
+        $templateError = null;
+        $configuredTemplate = null;
 
         if (!empty($token) && !empty($phoneId)) {
             /** @var MetaWhatsAppService $wa */
@@ -564,56 +566,89 @@ class AutomationService
                 default                                => 'WHATSAPP_AUTOMATION_TEMPLATE',
             };
             $templateName = env($templateEnvKey) ?: env('WHATSAPP_AUTOMATION_TEMPLATE', '');
-            $templateLang = env('WHATSAPP_AUTOMATION_TEMPLATE_LANG', 'en');
+
+            $customLang = env('WHATSAPP_AUTOMATION_TEMPLATE_LANG', '');
+            $languages = !empty($customLang) ? [$customLang] : ['en', 'en_US'];
 
             $res = null;
             $hasImage = !empty($imagePath) && is_file($imagePath);
+            $uploadedMediaId = null;
 
-            // 1) Preferred: Image Header Template (real PNG table + clean caption, works 24/7)
-            if ($hasImage && !empty($imageTemplateName)) {
+            $ensureMediaId = function () use (&$uploadedMediaId, $hasImage, $wa, $phoneId, $token, $imagePath, &$templateError) {
+                if (!$hasImage) {
+                    return null;
+                }
+                if ($uploadedMediaId !== null) {
+                    return $uploadedMediaId;
+                }
                 $upload = $wa->uploadMedia($phoneId, $token, $imagePath, 'image/png');
                 if ($upload['success'] && !empty($upload['media_id'])) {
-                    $deliveryMode = 'template_image';
+                    $uploadedMediaId = $upload['media_id'];
+                    return $uploadedMediaId;
+                }
+                $templateError = 'Media upload failed: ' . ($upload['error'] ?? 'unknown');
+                Log::warning("AutomationService: {$templateError}");
+                return null;
+            };
+
+            // Candidate image-header template: explicit image template OR general automation template when image exists
+            $imgTplToTry = $imageTemplateName ?: ($hasImage ? $templateName : '');
+
+            // 1) Preferred: Image Header Template (real PNG table + clean caption, works 24/7)
+            if ($hasImage && !empty($imgTplToTry)) {
+                $mediaId = $ensureMediaId();
+                if ($mediaId) {
+                    $configuredTemplate = $imgTplToTry;
                     $captionText = $templateCaption ?: mb_substr($messageBody, 0, 900);
-                    $res = $wa->sendTemplateMessage(
-                        $phoneId,
-                        $token,
-                        $cleanedPhone,
-                        $imageTemplateName,
-                        $templateLang,
-                        [$captionText],
-                        ['type' => 'image', 'id' => $upload['media_id']]
-                    );
-                    if (!$res['success']) {
-                        Log::warning("AutomationService: Image template '{$imageTemplateName}' failed ({$res['error']}); trying fallback.");
-                        $res = null;
+                    foreach ($languages as $lang) {
+                        $attempt = $wa->sendTemplateMessage(
+                            $phoneId,
+                            $token,
+                            $cleanedPhone,
+                            $imgTplToTry,
+                            $lang,
+                            [$captionText],
+                            ['type' => 'image', 'id' => $mediaId]
+                        );
+                        if ($attempt['success']) {
+                            $deliveryMode = 'template_image';
+                            $res = $attempt;
+                            $templateError = null;
+                            break;
+                        }
+                        $templateError = "Image template '{$imgTplToTry}' ({$lang}) failed: " . ($attempt['error'] ?? 'unknown');
+                        Log::warning("AutomationService: {$templateError}");
                     }
-                } else {
-                    Log::warning("AutomationService: Media upload failed (" . ($upload['error'] ?? 'unknown') . ")");
                 }
             }
 
             // 2) Fallback: Text Template (if configured in .env)
             if ($res === null && !empty($templateName)) {
-                $deliveryMode = 'template';
-                $res = $wa->sendTemplateMessage($phoneId, $token, $cleanedPhone, $templateName, $templateLang, [$messageBody]);
-                if (!$res['success']) {
-                    Log::warning("AutomationService: Template '{$templateName}' failed ({$res['error']}); falling back to free-form.");
-                    $res = null;
+                $configuredTemplate = $templateName;
+                foreach ($languages as $lang) {
+                    $attempt = $wa->sendTemplateMessage($phoneId, $token, $cleanedPhone, $templateName, $lang, [$messageBody]);
+                    if ($attempt['success']) {
+                        $deliveryMode = 'template';
+                        $res = $attempt;
+                        $templateError = null;
+                        break;
+                    }
+                    $templateError = "Text template '{$templateName}' ({$lang}) failed: " . ($attempt['error'] ?? 'unknown');
+                    Log::warning("AutomationService: {$templateError}");
                 }
             }
 
-            // 3) Fallback: Free-form Image message (inside 24h window)
+            // 3) Fallback: Free-form Image message (only delivers inside 24h window)
             if ($res === null && $hasImage) {
-                $upload = $wa->uploadMedia($phoneId, $token, $imagePath, 'image/png');
-                if ($upload['success'] && !empty($upload['media_id'])) {
+                $mediaId = $ensureMediaId();
+                if ($mediaId) {
                     $deliveryMode = 'image';
                     $captionText = $templateCaption ?: mb_substr($messageBody, 0, 900);
-                    $res = $wa->sendImageMessage($phoneId, $token, $cleanedPhone, $upload['media_id'], $captionText, true);
+                    $res = $wa->sendImageMessage($phoneId, $token, $cleanedPhone, $mediaId, $captionText, true);
                 }
             }
 
-            // 4) Final Fallback: Free-form Text message (inside 24h window)
+            // 4) Final Fallback: Free-form Text message (only delivers inside 24h window)
             if ($res === null) {
                 $deliveryMode = 'text';
                 $res = $wa->sendTextMessage($phoneId, $token, $cleanedPhone, $messageBody);
@@ -623,9 +658,12 @@ class AutomationService
                 $sentViaApi = true;
                 $status = 'sent';
                 $externalId = $res['message_id'] ?? null;
+                if ($templateError) {
+                    $errorMsg = $templateError;
+                }
             } else {
                 $status = 'failed';
-                $errorMsg = $res['error'] ?? 'Meta Cloud API dispatch failed';
+                $errorMsg = $res['error'] ?? $templateError ?? 'Meta Cloud API dispatch failed';
             }
         } else {
             $errorMsg = 'WhatsApp Cloud API credentials not connected; generated direct WhatsApp link.';
@@ -651,21 +689,25 @@ class AutomationService
         }
 
         $this->logRun($jobType, $triggerMode, $recipientName, $cleanedPhone, $status, mb_substr($messageBody, 0, 220), [
-            'sent_via_api'    => $sentViaApi,
-            'message_id'      => $externalId,
-            'phone_number_id' => $phoneId,
-            'delivery_mode'   => $deliveryMode,
-            'error'           => $errorMsg,
+            'sent_via_api'        => $sentViaApi,
+            'message_id'          => $externalId,
+            'phone_number_id'     => $phoneId,
+            'delivery_mode'       => $deliveryMode,
+            'configured_template' => $configuredTemplate,
+            'template_error'      => $templateError,
+            'error'               => $errorMsg,
         ]);
 
         return [
-            'success'         => $sentViaApi,
-            'sent_via_api'    => $sentViaApi,
-            'message_id'      => $externalId,
-            'phone_number_id' => $phoneId,
-            'delivery_mode'   => $deliveryMode,
-            'direct_wa_url'   => $directWaUrl,
-            'error'           => $errorMsg,
+            'success'             => $sentViaApi,
+            'sent_via_api'        => $sentViaApi,
+            'message_id'          => $externalId,
+            'phone_number_id'     => $phoneId,
+            'delivery_mode'       => $deliveryMode,
+            'configured_template' => $configuredTemplate,
+            'template_error'      => $templateError,
+            'direct_wa_url'       => $directWaUrl,
+            'error'               => $errorMsg,
         ];
     }
 
